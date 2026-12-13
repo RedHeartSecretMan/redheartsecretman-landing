@@ -1,0 +1,389 @@
+/* The page is a scroll track for one fixed WebGL stage. Hero and Work copy is
+   painted inside the stage, so the DOM keeps it only for reading and assistive
+   tools once WebGL is live. About and Contact stay as ordinary paper pages. */
+@font-face {
+  font-family: 'STIX Two Text';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('./fonts/stix-two-text-latin.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'STIX Two Text';
+  font-style: italic;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('./fonts/stix-two-text-italic-latin.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'VT323';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./fonts/vt323-latin.woff2') format('woff2');
+}
+
+:root {
+  --paper: #f2ece2;
+  --muted: rgba(242, 236, 226, 0.62);
+  --line: rgba(242, 236, 226, 0.16);
+  --accent: #f0b49b;
+  --ink: #241c15;
+  --sheet: #f3efe3;
+  --serif: 'STIX Two Text', 'Songti SC', 'Times New Roman', serif;
+  --sans: 'Helvetica Neue', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --mono: 'VT323', 'SFMono-Regular', Menlo, monospace;
+  --gutter: clamp(20px, 4vw, 64px);
+  --header: 72px;
+}
+
+* { box-sizing: border-box; }
+html { background: #000; scroll-behavior: smooth; }
+body {
+  margin: 0;
+  min-width: 320px;
+  background: #000;
+  color: var(--paper);
+  font-family: var(--sans);
+  overflow-x: hidden;
+}
+h1, h2, h3, p { margin: 0; }
+a { color: inherit; text-decoration: none; }
+button { font: inherit; }
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 60;
+  padding: 10px 16px;
+  background: var(--paper);
+  color: #000;
+  font-size: 13px;
+  transform: translateY(-160%);
+  transition: transform 0.2s ease;
+}
+.skip-link:focus-visible { transform: translateY(0); }
+
+/* Stage ------------------------------------------------------------------ */
+.ambient {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background: radial-gradient(ellipse at 68% 46%, #1b1426 0%, #0a0810 46%, #000 100%);
+}
+#stage-canvas { display: block; width: 100%; height: 100%; }
+#stage-canvas.stage-fallback { display: none; }
+.grain {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  opacity: 0.1;
+  mix-blend-mode: screen;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.3) 0.6px, transparent 0.6px),
+    radial-gradient(rgba(255, 255, 255, 0.18) 0.5px, transparent 0.5px);
+  background-size: 3px 3px, 5px 5px;
+  background-position: 0 0, 1px 2px;
+}
+/* The stage already renders its own grain and vignette. */
+body.webgl-ready .grain,
+body.webgl-ready .ambient { opacity: 0; }
+body.webgl-ready .ambient { opacity: 1; background: #000; }
+
+/* Boot splash fills the tube before the room appears. */
+body.booting .site-header,
+body.booting #scroll-container { opacity: 0; pointer-events: none; }
+.site-header, #scroll-container { transition: opacity 0.5s ease; }
+
+/* Header ----------------------------------------------------------------- */
+.site-header {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 30;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 20px;
+  height: var(--header);
+  padding-inline: var(--gutter);
+  border-bottom: 1px solid var(--line);
+}
+/* Over the cream pages the header switches to ink so it stays readable. */
+body.on-paper .site-header {
+  background: var(--sheet);
+  border-bottom-color: rgba(36, 28, 21, 0.12);
+}
+body.on-paper .brand-name,
+body.on-paper .resume-cta,
+body.on-paper .main-nav a.active { color: var(--ink); }
+body.on-paper .main-nav a,
+body.on-paper .lang-toggle { color: rgba(36, 28, 21, 0.62); }
+body.on-paper .main-nav a:hover,
+body.on-paper .lang-toggle:hover,
+body.on-paper .resume-cta:hover { color: #a8402f; }
+.brand { display: inline-flex; align-items: center; gap: 10px; }
+.brand-name {
+  font: italic 600 19px/1 var(--serif);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.brand-mark { display: inline-flex; gap: 1px; align-items: center; height: 17px; transform: skewX(-16deg); }
+.brand-mark i {
+  display: block;
+  width: 7px;
+  height: 11px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #f7e2ce, #bcae9d);
+}
+.brand-mark i:nth-child(2) { height: 16px; background: linear-gradient(180deg, #d76e5d, #f4c98d); }
+.brand-mark i:nth-child(3) { height: 13px; background: linear-gradient(180deg, #8b7df2, #f5b4a2); }
+
+.main-nav { display: flex; justify-content: center; gap: clamp(18px, 2.6vw, 42px); }
+.main-nav a,
+.resume-cta,
+.lang-toggle {
+  font: 400 16px/1 var(--serif);
+  color: var(--muted);
+  white-space: nowrap;
+  transition: color 0.25s ease;
+}
+.main-nav a { padding-bottom: 3px; border-bottom: 1px solid transparent; }
+.main-nav a:hover,
+.main-nav a.active { color: var(--paper); border-bottom-color: currentColor; }
+.header-actions { display: flex; align-items: center; justify-self: end; gap: clamp(14px, 1.8vw, 26px); }
+.lang-toggle { border: 0; background: none; cursor: pointer; padding: 0; }
+.resume-cta { color: var(--paper); border-bottom: 1px solid currentColor; padding-bottom: 3px; }
+.lang-toggle:hover, .resume-cta:hover { color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+
+/* Scroll track ----------------------------------------------------------- */
+#scroll-container { position: relative; z-index: 10; }
+.section { position: relative; }
+.hero { height: 100svh; }
+.work { height: 320svh; }
+
+/* Copy that the stage paints is kept for readers but hidden once WebGL runs. */
+body.webgl-ready .stage-copy {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.hero-copy {
+  position: absolute;
+  left: var(--gutter);
+  top: 50%;
+  transform: translateY(-50%);
+  max-width: min(640px, 70vw);
+}
+.hero-copy h1 {
+  font: 400 clamp(56px, 8.4vw, 132px)/0.92 var(--serif);
+  letter-spacing: -0.03em;
+  text-shadow: 0 0 30px rgba(243, 225, 207, 0.35);
+}
+.hero-copy em { font-style: normal; color: #ffe8d6; }
+.period { color: var(--accent); }
+.hero-note {
+  position: absolute;
+  left: var(--gutter);
+  bottom: clamp(32px, 7vh, 72px);
+  font: 400 clamp(15px, 1.3vw, 19px)/1.4 var(--serif);
+  color: rgba(242, 236, 226, 0.78);
+  /* Fades out as the camera travels into the tube. */
+  opacity: calc(1 - var(--dolly, 0) * 2.5);
+  transition: opacity 0.2s linear;
+}
+body[data-language='zh'] .hero-copy h1 { letter-spacing: -0.02em; }
+
+/* Work ------------------------------------------------------------------- */
+.work-viewport {
+  position: sticky;
+  top: 0;
+  height: 100svh;
+  display: flex;
+  justify-content: center;
+}
+/* The carousel fills the viewport so the whole film strip responds to drag. */
+.project-carousel {
+  width: min(1180px, 100%);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding-block: var(--header) clamp(26px, 5vh, 58px);
+  padding-inline: var(--gutter);
+  touch-action: pan-y;
+  cursor: grab;
+  /* Fades out together with the stage as the paper pages slide over it. */
+  opacity: var(--cover, 1);
+}
+.project-carousel.is-dragging { cursor: grabbing; user-select: none; }
+.project-copy { text-align: center; }
+.project-copy h3 { font: 400 clamp(38px, 5vw, 76px)/1 var(--serif); }
+.project-meta,
+.project-hint {
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.carousel-rail {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 18px;
+}
+.project-link {
+  justify-self: start;
+  font: 400 16px/1 var(--serif);
+  border-bottom: 1px solid currentColor;
+  padding-bottom: 3px;
+  transition: color 0.25s ease;
+}
+.project-link:hover { color: var(--accent); }
+.project-hint { justify-self: end; text-align: right; }
+.carousel-dots { display: flex; gap: 12px; justify-content: center; }
+.carousel-dots button {
+  width: 10px;
+  height: 10px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(242, 236, 226, 0.3);
+  cursor: pointer;
+  transition: background 0.25s ease, transform 0.25s ease;
+}
+.carousel-dots button:hover { background: rgba(242, 236, 226, 0.6); }
+.carousel-dots button[aria-selected='true'] { background: var(--paper); transform: scale(1.3); }
+.project-tags { display: none; }
+
+/* Paper pages ------------------------------------------------------------ */
+.paper {
+  position: relative;
+  z-index: 12;
+  background: var(--sheet);
+  color: var(--ink);
+}
+.about {
+  padding: clamp(80px, 13vh, 150px) var(--gutter) clamp(40px, 6vh, 72px);
+  border-radius: 48% 48% 0 0 / 7vw 7vw 0 0;
+  text-align: center;
+}
+.about-title-block { max-width: min(860px, 92%); margin: 0 auto clamp(36px, 5vh, 64px); }
+.about-copy { max-width: 36em; margin: 0 auto; text-align: left; }
+.section-kicker {
+  margin-bottom: 18px;
+  font-size: 11px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: rgba(36, 28, 21, 0.55);
+}
+.about h2, .contact h2 {
+  font: 400 clamp(40px, 4.6vw, 78px)/1.02 var(--serif);
+  letter-spacing: -0.02em;
+}
+.about h2 em, .contact h2 em { font-style: italic; }
+.about-copy p {
+  margin-bottom: 22px;
+  font: 400 clamp(17px, 1.5vw, 22px)/1.6 var(--serif);
+  color: rgba(36, 28, 21, 0.86);
+}
+.about-copy a { border-bottom: 1px solid rgba(36, 28, 21, 0.4); }
+.about-copy a:hover { color: #a8402f; border-bottom-color: currentColor; }
+
+.contact {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(32px, 6vw, 96px);
+  padding: clamp(56px, 9vh, 112px) var(--gutter) clamp(72px, 11vh, 130px);
+}
+.contact-lead > p {
+  margin-top: 24px;
+  max-width: 32em;
+  font-size: 16px;
+  line-height: 1.65;
+  color: rgba(36, 28, 21, 0.68);
+}
+.contact-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 30px 32px; align-content: center; }
+.contact-item { display: flex; flex-direction: column; gap: 10px; }
+.contact-label {
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgba(36, 28, 21, 0.55);
+}
+.contact-item a, .contact-item > span:last-child {
+  font: 400 clamp(16px, 1.3vw, 20px)/1.3 var(--serif);
+  overflow-wrap: anywhere;
+}
+.contact-item a:hover { color: #a8402f; }
+
+.site-footer {
+  position: relative;
+  z-index: 12;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 16px;
+  padding: 26px var(--gutter) 32px;
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(36, 28, 21, 0.6);
+}
+.site-footer span:nth-child(2) { text-align: center; }
+.site-footer a { justify-self: end; }
+.site-footer a:hover { color: #a8402f; }
+
+/* Without WebGL the page stays a readable dark document. */
+body:not(.webgl-ready) .hero-copy { position: static; transform: none; padding: calc(var(--header) + 12vh) 0 0; }
+body:not(.webgl-ready) .hero { height: auto; padding: 0 var(--gutter) 22vh; }
+body:not(.webgl-ready) .work { height: auto; padding-bottom: 12vh; }
+body:not(.webgl-ready) .work-viewport { position: static; height: auto; padding-top: 10vh; }
+body:not(.webgl-ready) .project-carousel { display: block; padding-block: 0; }
+body:not(.webgl-ready) .project-tags { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 18px; }
+body:not(.webgl-ready) .project-tags span {
+  padding: 7px 11px;
+  border: 1px solid var(--line);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+body:not(.webgl-ready) .project-copy > p { margin-top: 16px; }
+
+@media (max-width: 900px) {
+  .main-nav { display: none; }
+  .contact { grid-template-columns: 1fr; }
+  .work { height: 300svh; }
+  .carousel-rail { grid-template-columns: 1fr; justify-items: center; gap: 14px; }
+  .project-link, .project-hint { justify-self: center; text-align: center; }
+}
+@media (max-width: 560px) {
+  :root { --header: 62px; }
+  .contact-grid { grid-template-columns: 1fr; }
+  .site-footer { grid-template-columns: 1fr auto; }
+  .site-footer span:nth-child(2) { grid-row: 2; text-align: left; }
+  .site-footer a { grid-column: 2; grid-row: 1; }
+  .project-hint { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
