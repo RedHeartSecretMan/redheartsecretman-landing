@@ -29,58 +29,7 @@ export function valueNoise(seed = 1) {
   };
 }
 
-export function fbm(noise, x, y, octaves = 5) {
-  let sum = 0;
-  let amplitude = 0.5;
-  let frequency = 1;
-  let norm = 0;
-  for (let octave = 0; octave < octaves; octave += 1) {
-    sum += amplitude * noise(x * frequency, y * frequency);
-    norm += amplitude;
-    amplitude *= 0.5;
-    frequency *= 2.03;
-  }
-  return sum / norm;
-}
-
 const clamp01 = (value) => Math.min(1, Math.max(0, value));
-
-// Soft white smoke puff with a radial falloff, tinted by the sprite material.
-export function paintSmoke(canvas, seed = 7) {
-  const { width, height } = canvas;
-  const context = canvas.getContext('2d');
-  const image = context.createImageData(width, height);
-  const noise = valueNoise(seed);
-  for (let y = 0; y < height; y += 1) {
-    for (let x = 0; x < width; x += 1) {
-      const nx = x / width - 0.5;
-      const ny = y / height - 0.5;
-      const falloff = clamp01(1 - Math.sqrt(nx * nx + ny * ny) * 2);
-      const density = clamp01((fbm(noise, (x / width) * 3.2, (y / height) * 3.2) - 0.3) * 2.1);
-      const index = (y * width + x) * 4;
-      image.data[index] = 255;
-      image.data[index + 1] = 255;
-      image.data[index + 2] = 255;
-      image.data[index + 3] = density * falloff * falloff * 255;
-    }
-  }
-  context.putImageData(image, 0, 0);
-  return canvas;
-}
-
-// Subtle warm charcoal-obsidian studio backdrop texture (never cold muddy blue).
-export function paintNebula(canvas, seed = 5) {
-  const { width, height } = canvas;
-  const context = canvas.getContext('2d');
-  const gradient = context.createRadialGradient(width * 0.62, height * 0.56, width * 0.04, width * 0.52, height * 0.52, width * 0.72);
-  gradient.addColorStop(0, '#1e191e');
-  gradient.addColorStop(0.36, '#131015');
-  gradient.addColorStop(0.74, '#0b0a0d');
-  gradient.addColorStop(1, '#060608');
-  context.fillStyle = gradient;
-  context.fillRect(0, 0, width, height);
-  return canvas;
-}
 
 // Soft elliptical contact ambient-occlusion shadow directly beneath the CRT cabinet.
 export function paintContactShadow(canvas) {

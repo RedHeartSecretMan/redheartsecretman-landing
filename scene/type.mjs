@@ -21,7 +21,7 @@ const font = (line) => `${line.style ?? 'normal'} ${line.weight ?? 400} ${line.s
 // Draws a crisp stack of lines. Unlike a single smeared shadowBlur pass, we paint
 // a tight faint warm halo first and then overpaint with a 100% razor-sharp core
 // glyph so serifs stay crisp even after HDR post-processing bloom.
-export function paintStack(canvas, lines, { align = 'left', pad = 0, glow = 0, glowColor = 'rgba(255, 222, 184, 0.34)', valign = 'center' } = {}) {
+function paintStack(canvas, lines, { align = 'left', pad = 0, glow = 0, glowColor = 'rgba(255, 222, 184, 0.34)', valign = 'center' } = {}) {
   const context = canvas.getContext('2d');
   context.clearRect(0, 0, canvas.width, canvas.height);
   context.textBaseline = 'alphabetic';

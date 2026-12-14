@@ -1,4 +1,4 @@
-import { createCanvas } from './textures.mjs?v=crt-stage-45';
+import { createCanvas } from './textures.mjs';
 
 // Full-bleed True 4K Ultra-HD dark luminous cinema film-frame artwork (3840x2400 backing
 // super-sampled 3.0x on a 1280x800 logical artboard for tack-sharp 4K large-screen clarity!).

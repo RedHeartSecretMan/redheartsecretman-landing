@@ -36,7 +36,8 @@ test('Work lists the curated public repositories and Google Scholar papers', () 
     for (const name of names) assert.match(block, new RegExp(`title: '${name}'`));
   }
   assert.match(script, /if \(!project\.href\) project\.href = `\$\{REPO\}\/\$\{project\.title\}`/);
-  assert.match(script, /scholar\.google\.com\/citations\?user=DSZT_oUAAAAJ/);
+  assert.match(script, /citation_for_view=DSZT_oUAAAAJ/);
+  assert.match(html, /scholar\.google\.com\/citations\?user=DSZT_oUAAAAJ/);
   const work = html.match(/<section id="work"[\s\S]*?<\/section>/)?.[0];
   assert.ok(work);
   assert.doesNotMatch(work, /me\.redheartsecretman\.top/);
@@ -110,8 +111,8 @@ test('the page stays readable without WebGL and hides stage-painted copy with it
 
 test('deployment publishes every runtime directory the page imports', () => {
   const workflow = read('.github/workflows/deploy.yml');
-  for (const directory of ['assets', 'vendor', 'scene', 'fonts']) {
+  for (const directory of ['vendor', 'scene', 'fonts']) {
     assert.match(workflow, new RegExp(`cp -R [^\\n]*\\b${directory}\\b`));
   }
-  assert.match(workflow, /cp index\.html styles\.css redirect\.js crt-display\.mjs favicon\.svg/);
+  assert.match(workflow, /cp index\.html styles\.css redirect\.js favicon\.svg/);
 });

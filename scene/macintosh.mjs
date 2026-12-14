@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.js';
-import { createCanvas, valueNoise } from './textures.mjs?v=crt-stage-45';
+import { createCanvas, valueNoise } from './textures.mjs';
 
 // Sculptural 1984 Classic Macintosh 128K + M0110 Mechanical Keyboard + Coiled
 // Helical Cord + M0100 Single-Button Mouse, built with beveled industrial-design

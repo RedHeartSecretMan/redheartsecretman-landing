@@ -23,24 +23,18 @@
 }
 
 :root {
-  --obsidian: #0d0c11;
   --obsidian-deep: #070609;
   --paper: #f3ede2;
   --paper-bright: #faf5ec;
   --muted: rgba(243, 237, 226, 0.74);
-  --muted-soft: rgba(243, 237, 226, 0.56);
   --line: rgba(243, 237, 226, 0.14);
   --accent: #f0a888;
   --crimson: #e6493b;
   --ink: #221b15;
   --ink-muted: rgba(34, 27, 21, 0.68);
-  --sheet: #f2ede1;
   --crt-rgb: 242, 232, 218;
   --phosphor: 0 0 11px rgba(255, 236, 208, 0.44), 0 0 28px rgba(var(--crt-rgb), 0.24);
   --serif: 'STIX Two Text', 'Songti SC', 'STSong', 'Noto Serif SC', 'Source Han Serif SC', Georgia, serif;
-  --sans: 'Optima', 'Songti SC', 'STSong', 'Noto Serif SC', serif;
-  --mono: 'VT323', 'SFMono-Regular', Menlo, monospace;
-  --tech: 'STIX Two Text', 'Songti SC', 'STSong', 'Noto Serif SC', Georgia, serif;
   --gutter: clamp(22px, 4.4vw, 68px);
   --folio-rim: clamp(12px, 1.5vw, 24px);
   --header: 72px;

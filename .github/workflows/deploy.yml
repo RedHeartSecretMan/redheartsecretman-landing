@@ -29,8 +29,8 @@ jobs:
         # The custom domain remains in Pages settings, not the artifact.
         run: |
           mkdir -p _site/docs
-          cp index.html styles.css redirect.js crt-display.mjs favicon.svg _site/
-          cp -R assets vendor scene fonts _site/
+          cp index.html styles.css redirect.js favicon.svg _site/
+          cp -R vendor scene fonts _site/
           cp docs/preview.jpg _site/docs/
       - name: Upload site
         uses: actions/upload-pages-artifact@v4

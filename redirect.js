@@ -18,11 +18,9 @@
   }
 
   const REPO = 'https://github.com/RedHeartSecretMan';
-  const SCHOLAR = 'https://scholar.google.com/citations?user=DSZT_oUAAAAJ&hl=zh-CN';
   const SCHOLAR_PAPER = (id) => `https://scholar.google.com/citations?view_op=view_citation&hl=zh-CN&user=DSZT_oUAAAAJ&citation_for_view=DSZT_oUAAAAJ:${id}`;
   const PAPER_SPT = SCHOLAR_PAPER('9yKSN-GCB0IC');
   const PAPER_PRDCNN = SCHOLAR_PAPER('d1gkVwhDpl0C');
-  const RESUME = 'https://me.redheartsecretman.top/';
 
   const projects = {
     en: [
@@ -178,7 +176,6 @@
   let current = 0;
   let stage = null;
   let paperEnvelope = null;
-  let contactExp = null;
   let metalPlaque = null;
 
   const list = () => projects[language];
@@ -1137,7 +1134,7 @@
     const theater = query('[data-dossier-theater]');
     if (!hostLink || !envelopeCanvas) return;
     try {
-      const { initPaperEnvelope } = await import('./scene/paper-envelope.mjs?v=crt-stage-94');
+      const { initPaperEnvelope } = await import('./scene/paper-envelope.mjs?v=crt-stage-95');
       paperEnvelope = initPaperEnvelope({
         hostLink,
         canvas: envelopeCanvas,
@@ -1213,7 +1210,6 @@
     renderProject();
     stage?.setContent({ projects: list(), language, hero: heroSpec() });
     paperEnvelope?.refreshLanguage?.();
-    contactExp?.refreshLanguage?.();
     metalPlaque?.refreshLanguage?.();
     emit('landing-language-change');
   };
@@ -1419,7 +1415,7 @@
       if (!stage) releaseBootVeil();
     }, 3500);
     try {
-      const { createStage } = await import('./scene/stage.mjs?v=crt-stage-94');
+      const { createStage } = await import('./scene/stage.mjs?v=crt-stage-95');
       clearTimeout(bootFailsafe);
       let lastCrtBoot = -1;
       stage = await createStage({
@@ -1485,7 +1481,7 @@
     const metalSlot = query('[data-metal-slot]');
     if (!contactSection || !metalCanvas) return;
     try {
-      const { initMetalPlaque } = await import('./scene/metal-plaque.mjs?v=crt-stage-94');
+      const { initMetalPlaque } = await import('./scene/metal-plaque.mjs?v=crt-stage-95');
       metalPlaque = initMetalPlaque({
         section: contactSection,
         canvas: metalCanvas,

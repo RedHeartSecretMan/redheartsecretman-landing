@@ -1,48 +1,61 @@
 # 王昊的个人主页
 
-这是王昊的个人主页，面向模型应用测试开发、推理系统、视觉算法与可复现的 AI 工具。整页由一块固定的 Three.js 暗房 CRT 舞台驱动：经典 Macintosh 128K 工作站立于无接缝黑金大理石虎纹「王」字镶嵌地面与流动冷雾之中，屏幕实时轮播 10 项精选作品与论文并向桌面投射物理漫反射光；滚轮或点击硬件即可沿视线丝滑穿屏进入 10 格 4K 电影胶片环，继续下滑展开纸张档案风格的 About 与深黑 Contact 收尾页。
+面向模型应用测试开发、推理系统、视觉算法与可复现 AI 工具的个人主页。零构建、纯静态 ES Module，整页由滚动驱动的三段 Three.js 舞台与一层档案式版式组成：暗房里的 Macintosh 工作站（Home）、35mm 胶片环（Work）、竖向打开的硬质文件夹（About 与 Contact）。
 
-[访问主页](https://redheartsecretman.top/) · [查看 GitHub](https://github.com/RedHeartSecretMan) · [Google Scholar](https://scholar.google.com/citations?user=DSZT_oUAAAAJ&hl=zh-CN) · [查看简历](https://me.redheartsecretman.top/)
+[访问主页](https://redheartsecretman.top/) · [GitHub](https://github.com/RedHeartSecretMan) · [Google Scholar](https://scholar.google.com/citations?user=DSZT_oUAAAAJ&hl=zh-CN) · [交互简历](https://me.redheartsecretman.top/)
 
 ![主页首屏预览](docs/preview.jpg)
 
 ## 快速开始
 
-页面采用零构建纯静态 ESM 架构。进入仓库后运行：
-
 ```bash
 python3 -m http.server 4173
 ```
 
-然后打开 <http://localhost:4173/>。需要查看完整 Three.js 4K CRT 场景时，请通过本地 HTTP 服务访问，不要直接打开 `file://` 文件。
+打开 <http://localhost:4173/>。三段 WebGL 场景都需要经 HTTP 访问，直接打开 `file://` 不会加载。
 
-## 页面能力
+## 页面结构
 
-- **经典 Macintosh WH-84 暗房舞台**：打开或刷新始终稳定停留在 Home 首屏；完整建模的 Macintosh 128K 主机、58 键 M0110 机械键盘、M0100 单键鼠标、翠绿电源状态灯、实体电源开关与 3.5 英寸软驱均支持真实物理交互。
-- **硬件联动交互**：
-  - 点击电源开关触发 1984 经典 CRT 收缩关机，熄灭暗房屏幕投射光；再次开机或推进作品区时在显示器内部原生播放开机信号同步动画，不打断暗房空间。
-  - 点击 3.5 英寸软驱（忠实还原 1984 麦金塔原厂右侧应急退盘孔，无多余驱动器灯）可真实弹出/吸入带虎纹「王」字档案标签的实体软盘，弹出时 CRT 显示复古 Mac 问号软盘提示，重新插入时自动载入下一帧作品。
-  - 点击屏幕、键盘或鼠标以柔和正弦-三次曲线沿视线缓缓推进屏幕内部，与滚轮节奏一致。
-- **10 格 4K（`3840×2400`）精选作品胶片环**：零重复收录 8 个真实开源仓库（`vllm-oxide`、`vllm-dsf-rearguard`、`dag-skill`、`dsh-plugins`、`agent-recipes`、`a-share-research-skill`、`clash-pooling`、`any-translate`）与 2 篇代表性光学期刊论文（`Speckle-Transformer`、`Aberration-PRDCNN`），每项配备专属 4K 实时动态画面与独立色温辉光；支持拖拽、横向滚轮、方向键、圆点分页与点击胶片直达，继续下滑单网格平滑展平为无重影 4K 全屏展示。
-- **档案纸张 About 与剪裁信封简历入口**：无死区衔接进入纸张展页，点击档案信封后剪刀裁开封口并弹出信件，随后顺畅跳转至 <https://me.redheartsecretman.top/>；完整支持中英文无缝切换。
-- **无障碍与降级**：无 WebGL 时自动降级为清晰可读的深色文档；开启 `prefers-reduced-motion` 时跳过开机与连续动画。
+- **Home — 暗房工作站**：程序化建模的 Macintosh 128K、58 键 M0110 键盘、M0100 鼠标与 3.5 英寸软驱；电源开关触发 1984 式 CRT 收缩，软驱弹出带虎纹「王」字标签的软盘。点击屏幕、键盘或鼠标沿视线缓缓推进，与滚轮节奏一致。
+- **Work — 35mm 胶片环**：10 项作品（8 个开源仓库 + 2 篇光学期刊论文）各配 4K 实时画面；支持拖拽、横向滚轮、方向键与圆点分页，点击胶片直达项目。
+- **About — 硬质文件夹上半页**：黑布纹硬壳托着五层对齐的棉纸（自下而上靛、金、铜、朱、象牙），象牙纸面承载正文；书脊装有 CNC 钛金属双颚纸夹，上颚压住纸叠。点击档案信封，火漆封印脱开、V 形封口展开，随后进入交互简历。
+- **Contact — 硬质文件夹下半页**：同一册文件夹的另一半外壳与内凹展示槽，3D CNC 钛金属铭牌通过 18 节点 Verlet 编织挂绳吊在书脊纸夹下，随滚动、拖拽、翻转与鼠标扫拂实时摆动。
+- **无障碍与降级**：无 WebGL 时降级为可读文档；`prefers-reduced-motion` 跳过开机与连续动画；中英文可无缝切换。
 
-## 资产与实现
+## 实现地图
 
-- `scene/macintosh.mjs`：程序化建模的 Macintosh 128K 主机、曲面玻璃 CRT、58 键 M0110 键盘、M0100 鼠标、翠绿电源灯及可插拔 3.5 英寸软盘。
-- `scene/stage.mjs`：暗房大理石地台与虎纹「王」字金属镶嵌、多层干冰雾场、物理前向 CRT 聚光照明、10 格 35mm 胶片环与 4K 纹理管线。
-- `scene/cards.mjs`：10 项精选开源工程与光学论文的真 4K（`3840×2400`）实时动画绘制。
-- `scene/post.mjs`：HDR 泛光、光学穿屏混合、曲面暗角、色散与胶片颗粒后期管线。
-- `scene/textures.mjs` / `scene/type.mjs` / `scene/timeline.mjs`：大理石与镶嵌 PBR 贴图、自托管画布排版与缓动数学工具。
-- `favicon.svg`：原创虎纹「王」字几何徽章。
-- `vendor/` / `fonts/`：自托管 Three.js r169 与 STIX Two Text / VT323 字体及对应开源许可证。
+| 文件 | 职责 |
+| --- | --- |
+| `index.html` | 语义结构、四段内容、三块 WebGL 画布与回退卡片 |
+| `styles.css` | 自托管字体、纸张/硬壳/书脊版式、无 WebGL 回退 |
+| `redirect.js` | 双语文案、轮播与输入、滚动到舞台的桥接、三段场景启动 |
+| `scene/stage.mjs` | 暗房、地台、雾场、CRT 与胶片环、穿屏过渡 |
+| `scene/macintosh.mjs` | 程序化 Macintosh 主机、曲面 CRT、键盘、鼠标、软驱 |
+| `scene/post.mjs` | HDR 泛光、光学混合、曲面暗角、色散与颗粒 |
+| `scene/cards.mjs` | 10 项作品的 4K 实时画面 |
+| `scene/textures.mjs` / `scene/type.mjs` / `scene/timeline.mjs` | 大理石与镶嵌贴图、画布排版、缓动数学 |
+| `scene/paper-envelope.mjs` | 3D 档案信封、火漆与信纸展开、全屏墨染交接 |
+| `scene/metal-plaque.mjs` | 3D 钛金属铭牌、吊耳、Verlet 编织挂绳、内嵌 OLED |
+| `fonts/` / `vendor/` | STIX Two Text 与 VT323（SIL OFL）、Three.js（MIT） |
+
+更细的模块关系、文件夹与纸叠尺寸、挂绳物理参数见 [docs/architecture.md](docs/architecture.md)。
+
+## 版本与缓存
+
+`index.html` 里的样式、`redirect.js` 与 `scene/stage.mjs` 入口带 `?v=crt-stage-NN` 版本号；改动样式或场景后把 `index.html` 与 `redirect.js` 中的版本号一起加一。`scene/*.mjs` 之间的内部引用不带版本号，避免出现多个互相失效的缓存键。
 
 ## 验证
 
 ```bash
 node --test tests/*.test.mjs
-node --check redirect.js
+for f in redirect.js scene/*.mjs; do node --check "$f"; done
 git diff --check
 ```
 
-测试覆盖虎纹「王」字品牌资产、Macintosh 曲面 CRT 几何与 UV 方向、10 项作品与 Google Scholar 链接、无 UX 提示文案的轮播交互、双语文案完整性、自托管字体与许可证、无 WebGL 降级以及 GitHub Pages 部署产物完整性。
+测试覆盖品牌徽章与 favicon、Macintosh 曲面 CRT 几何与 UV、四段结构与简历入口、10 项作品与 Google Scholar 链接、轮播输入与动态标题、双语文案完整性、自托管字体与许可证、无 WebGL 降级、以及 GitHub Pages 部署产物完整性。
+
+## 许可
+
+- 字体：STIX Two Text、VT323，SIL Open Font License（见 `fonts/`）。
+- Three.js r169：MIT（见 `vendor/THREE-LICENSE.txt`）。
+- 虎纹「王」字徽章与全部 3D 场景均为本项目程序化生成，无第三方模型或贴图。

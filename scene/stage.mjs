@@ -1,7 +1,7 @@
 import * as THREE from '../vendor/three.module.js';
-import { createMacintoshStation } from './macintosh.mjs?v=crt-stage-45';
-import { createPost } from './post.mjs?v=crt-stage-45';
-import { CARD_HEIGHT, CARD_WIDTH, paintProjectCard } from './cards.mjs?v=crt-stage-64';
+import { createMacintoshStation } from './macintosh.mjs';
+import { createPost } from './post.mjs';
+import { CARD_HEIGHT, CARD_WIDTH, paintProjectCard } from './cards.mjs';
 import {
   createCanvas,
   paintContactShadow,
@@ -11,9 +11,9 @@ import {
   paintGlow,
   paintGradient,
   paintSprockets,
-} from './textures.mjs?v=crt-stage-63';
-import { MONO, SERIF, fitStack, loadFonts } from './type.mjs?v=crt-stage-45';
-import { clamp01, coverDistance, damp, easeInOutCubic, lerp, smoothstep } from './timeline.mjs?v=crt-stage-45';
+} from './textures.mjs';
+import { MONO, SERIF, fitStack, loadFonts } from './type.mjs';
+import { clamp01, coverDistance, damp, easeInOutCubic, lerp, smoothstep } from './timeline.mjs';
 
 // One fixed WebGL stage drives the Hero Classic Macintosh studio (with live
 // cycling project reels projecting physical forward CRT light across the
@@ -1645,14 +1645,12 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
 
   const liveLightColor = new THREE.Color();
   const liveFogColor = new THREE.Color();
-  const phosphorNeutral = new THREE.Color(0xeeeaf2);
   const portalFogColor = new THREE.Color(0x162652);
   const workFogColor = new THREE.Color(0x0d1736);
 
   let frameId = 0;
   let lastTime = performance.now();
   let lastCardTick = -1000;
-  let lastAmbientEmit = -1000;
 
   const renderFrame = (now) => {
     const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
