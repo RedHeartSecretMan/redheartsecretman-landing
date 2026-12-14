@@ -10,33 +10,50 @@ const styles = read('styles.css');
 test('the page keeps its sections, stage canvas and r\u00e9sum\u00e9 destination', () => {
   for (const id of ['home', 'work', 'about', 'contact']) assert.match(html, new RegExp(`id="${id}"`));
   assert.match(html, /id="stage-canvas"/);
-  assert.match(html, /href="https:\/\/me\.redheartsecretman\.top\//);
+  assert.match(html, /data-dossier-envelope[^>]*href="https:\/\/me\.redheartsecretman\.top\//);
+  assert.doesNotMatch(html, /class="coupon-cta"/);
+  assert.doesNotMatch(html, /data-copy-email/);
   assert.match(html, /canonical" href="https:\/\/redheartsecretman\.top\//);
   assert.equal(read('CNAME').trim(), 'redheartsecretman.top');
 });
 
-test('Work lists the public projects and links to each repository', () => {
-  const names = ['vllm-oxide', 'dag-skill', 'a-share-research-skill', 'any-translate'];
+test('Work lists the curated public repositories and Google Scholar papers', () => {
+  const names = [
+    'vllm-oxide',
+    'vllm-dsf-rearguard',
+    'dag-skill',
+    'dsh-plugins',
+    'agent-recipes',
+    'a-share-research-skill',
+    'clash-pooling',
+    'any-translate',
+    'Speckle-Transformer',
+    'Aberration-PRDCNN',
+  ];
   for (const language of ['en', 'zh']) {
     const block = script.match(new RegExp(`${language}: \\[([\\s\\S]*?)\\n    \\]`))?.[1];
     assert.ok(block, `${language} project list`);
     for (const name of names) assert.match(block, new RegExp(`title: '${name}'`));
   }
-  assert.match(script, /project\.href = `\$\{REPO\}\/\$\{project\.title\}`/);
+  assert.match(script, /if \(!project\.href\) project\.href = `\$\{REPO\}\/\$\{project\.title\}`/);
+  assert.match(script, /scholar\.google\.com\/citations\?user=DSZT_oUAAAAJ/);
   const work = html.match(/<section id="work"[\s\S]*?<\/section>/)?.[0];
   assert.ok(work);
   assert.doesNotMatch(work, /me\.redheartsecretman\.top/);
 });
 
-test('the carousel responds to pointer, wheel and keyboard input without arrow controls', () => {
+test('the carousel supports pointer, wheel, keyboard, kinetic titles and gliding dot ring without UX hint text', () => {
   assert.match(html, /data-carousel/);
   assert.match(html, /aria-roledescription="carousel"/);
   assert.match(html, /data-dots/);
-  assert.doesNotMatch(html, /data-prev|data-next/);
-  for (const hook of ['pointerdown', 'pointercancel', 'setPointerCapture', 'deltaX', 'ArrowLeft']) {
+  assert.match(html, /data-dots-ring/);
+  assert.match(html, /data-work-title-stage/);
+  assert.doesNotMatch(html, /class="rail-arrow"|class="cue-hands"/);
+  assert.doesNotMatch(html, /project-hint|拖动或使用方向键/);
+  for (const hook of ['pointerdown', 'pointercancel', 'setPointerCapture', 'deltaX', 'ArrowLeft', 'onCarouselFrame', 'hitTestFilmFrame']) {
     assert.match(script, new RegExp(hook));
   }
-  // Links are quiet by default; arrow glyphs never appear in visible copy.
+  // Arrow glyphs never appear in visible text inside <a> links (icons use authored SVGs).
   for (const match of html.matchAll(/<a\b[^>]*>([\s\S]*?)<\/a>/g)) {
     assert.doesNotMatch(match[1].replace(/<[^>]*>/g, ''), /[\u2197\u2191\u2193\u2190\u2192]/);
   }
@@ -58,14 +75,16 @@ test('both languages cover every copy hook used by the page', () => {
   assert.match(script, /landing-language/);
 });
 
-test('the stage loads the licensed CRT asset through the vendored Three.js runtime', () => {
+test('the stage renders the Classic Macintosh workstation with live project reel cycling through vendored Three.js', () => {
   const stage = read('scene/stage.mjs');
+  const mac = read('scene/macintosh.mjs');
   assert.match(script, /import\('\.\/scene\/stage\.mjs(?:\?[^']*)?'\)/);
   assert.match(stage, /vendor\/three\.module\.js/);
-  assert.match(stage, /vendor\/loaders\/GLTFLoader\.js/);
-  assert.match(stage, /television_02_1k\.gltf/);
-  assert.match(stage, /attachCrtDisplay/);
-  assert.ok(statSync(new URL('../assets/television_02/television_02.bin', import.meta.url)).size > 10000);
+  assert.match(stage, /createMacintoshStation/);
+  assert.match(stage, /REEL_INTERVAL_MS/);
+  assert.match(stage, /HERO_AIR_FRAGMENT/);
+  assert.match(stage, /smokeField/);
+  assert.match(mac, /createCurvedCrtGeometry/);
   assert.ok(statSync(new URL('../vendor/three.module.js', import.meta.url)).size > 100000);
 });
 

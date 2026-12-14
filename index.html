@@ -5,11 +5,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>Wang Hao — AI Application Test Engineer</title>
     <meta name="description" content="王昊的个人主页：模型应用测试开发、推理系统、视觉算法与可复现的 AI 工具。">
-    <meta name="theme-color" content="#050505">
+    <meta name="theme-color" content="#09080c">
     <link rel="canonical" href="https://redheartsecretman.top/">
-    <link rel="icon" type="image/svg+xml" href="./favicon.svg?v=5">
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg?v=7">
     <link rel="preload" as="font" type="font/woff2" href="./fonts/stix-two-text-latin.woff2" crossorigin>
-    <link rel="stylesheet" href="./styles.css?v=crt-stage-1">
+    <link rel="preload" as="font" type="font/woff2" href="./fonts/stix-two-text-italic-latin.woff2" crossorigin>
+    <link rel="modulepreload" href="./vendor/three.module.js">
+    <link rel="modulepreload" href="./scene/stage.mjs?v=crt-stage-89">
+    <script>if(!window.matchMedia||!window.matchMedia('(prefers-reduced-motion: reduce)').matches){document.documentElement.classList.add('is-booting');}</script>
+    <link rel="stylesheet" href="./styles.css?v=crt-stage-89">
     <meta property="og:type" content="website">
     <meta property="og:title" content="Wang Hao — AI Application Test Engineer">
     <meta property="og:description" content="把模型能力变成可测试、可解释、可交付的系统。">
@@ -22,7 +26,16 @@
 
     <header class="site-header">
       <a class="brand" href="#home" aria-label="返回首页">
-        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <svg class="brand-logo" viewBox="8 8 48 48" width="23" height="23" aria-hidden="true">
+          <polygon class="crest-ink" points="11,10 22,15.5 20,22 12.5,24.5 15.5,18"/>
+          <polygon class="crest-ink" points="53,10 42,15.5 44,22 51.5,24.5 48.5,18"/>
+          <polygon class="crest-ink" points="11,27.5 18,29.5 16,35.5 21.5,41.5 28.5,52 28.5,56 16.5,44.5 12.5,37 15,33.5"/>
+          <polygon class="crest-ink" points="53,27.5 46,29.5 48,35.5 42.5,41.5 35.5,52 35.5,56 47.5,44.5 51.5,37 49,33.5"/>
+          <path class="crest-ink" d="M24.5 14.5h15v3.2h-5.9v3.5h4.2v3h-4.2v3.6h6.4V31H24v-3.2h6.4v-3.6h-4.2v-3h4.2v-3.5h-5.9v-3.2Z"/>
+          <polygon class="crest-core" points="19.5,33.2 29,36.2 26.8,39.4 20.8,36.8"/>
+          <polygon class="crest-core" points="44.5,33.2 35,36.2 37.2,39.4 43.2,36.8"/>
+          <polygon class="crest-core" points="32,40.4 37,44.4 32,51.2 27,44.4"/>
+        </svg>
         <span class="brand-name">WANG HAO</span>
       </a>
       <nav class="main-nav" aria-label="主导航">
@@ -33,7 +46,15 @@
       </nav>
       <div class="header-actions">
         <button type="button" class="lang-toggle" data-lang-toggle aria-label="切换语言">中文</button>
-        <a class="resume-cta" href="https://me.redheartsecretman.top/" target="_blank" rel="noopener noreferrer"><span data-copy="resume">Résumé</span></a>
+        <a class="resume-cta" href="https://me.redheartsecretman.top/" target="_blank" rel="noopener noreferrer">
+          <svg class="cta-icon" viewBox="0 0 20 20" width="16" height="16" fill="none" aria-hidden="true">
+            <rect x="3.5" y="2.5" width="13" height="15" rx="1.5" stroke="currentColor" stroke-width="1.35"/>
+            <line x1="6.5" y1="6.5" x2="13.5" y2="6.5" stroke="currentColor" stroke-width="1.25"/>
+            <line x1="6.5" y1="10" x2="13.5" y2="10" stroke="currentColor" stroke-width="1.25"/>
+            <line x1="6.5" y1="13.5" x2="10.8" y2="13.5" stroke="currentColor" stroke-width="1.25"/>
+          </svg>
+          <span class="cta-label" data-copy="resume">Résumé</span>
+        </a>
       </div>
     </header>
 
@@ -42,7 +63,9 @@
         <div class="hero-copy stage-copy">
           <h1 id="hero-title" data-copy-html="hero.title">Make<br><em>intelligence</em><br>usable<span class="period">.</span></h1>
         </div>
-        <p class="hero-note" data-copy="hero.note">Scroll to inspect my work</p>
+        <div class="hero-cue stage-copy">
+          <p class="hero-note" data-copy="hero.note">Scroll to inspect my work</p>
+        </div>
       </section>
 
       <section id="work" class="work section" aria-labelledby="work-title">
@@ -56,44 +79,190 @@
               <p data-project-description>基于 Rust、Candle 与自定义 CUDA 算子的开源大模型推理引擎，支持连续批处理和 KV Cache。</p>
               <div class="project-tags" data-project-tags><span>Rust</span><span>CUDA</span><span>KV Cache</span></div>
             </article>
+
+            <!-- 60fps physically synchronized kinetic project headers (zero flicker/twitch) -->
+            <div class="work-title-stage" data-work-title-stage></div>
+
             <div class="carousel-rail">
-              <a class="project-link" data-project-link href="https://github.com/RedHeartSecretMan/vllm-oxide" target="_blank" rel="noopener noreferrer">View project</a>
-              <div class="carousel-dots" data-dots role="tablist" aria-label="项目列表"></div>
-              <p class="project-hint" data-copy="work.hint">拖动或使用方向键切换项目</p>
+              <div class="carousel-dots" data-dots role="tablist" aria-label="项目列表">
+                <span class="dots-ring" data-dots-ring aria-hidden="true"></span>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
       <section id="about" class="about section paper" aria-labelledby="about-title">
-        <div class="about-title-block">
-          <p class="section-kicker" data-copy="about.kicker">ABOUT</p>
-          <h2 id="about-title" data-copy-html="about.title">Making digital work<br><em>more inspectable.</em></h2>
+        <!-- Vertically opened hardcover portfolio upper leaf: black linen board holding five
+             stacked archival cotton sheets (indigo -> gold -> copper -> vermilion -> ivory). -->
+        <div class="folio-stack">
+          <div class="folio-sheet folio-sheet--indigo" aria-hidden="true"></div>
+          <div class="folio-sheet folio-sheet--gold" aria-hidden="true"></div>
+          <div class="folio-sheet folio-sheet--copper" aria-hidden="true"></div>
+          <div class="folio-sheet folio-sheet--vermilion" aria-hidden="true"></div>
+          <div class="folio-sheet--ivory">
+            <div class="about-inner">
+          <div class="about-title-block" data-reveal>
+            <h2 id="about-title" data-silk-headline data-copy-html="about.title">Making digital work<br><em>more inspectable.</em></h2>
+          </div>
+
+          <p class="about-lead" data-reveal data-copy="about.p1">我是王昊，一名 AI 应用测试工程师。我在模型、基础设施和使用者之间工作，让复杂的 AI 系统能被运行、被解释，也能在下一次迭代中被重新验证。</p>
+
+          <div class="envelope-stage" data-reveal>
+            <a class="dossier-coupon" data-dossier-envelope href="https://me.redheartsecretman.top/" aria-label="打开完整交互简历">
+              <canvas class="envelope-3d-canvas" data-envelope-canvas aria-hidden="true"></canvas>
+              <span class="envelope-fallback">
+                <span class="coupon-title" data-copy="coupon.title">Inspect the full dossier.</span>
+                <span class="coupon-note" data-copy="coupon.note">Explore the interactive 3D résumé covering accelerator testing, vision systems, and photonics research.</span>
+                <span class="coupon-line">
+                  <span class="coupon-field-label" data-copy="coupon.field">Dossier</span>
+                  <span class="coupon-field-value">me.redheartsecretman.top</span>
+                </span>
+              </span>
+            </a>
+          </div>
+
+          <div class="about-columns" data-reveal>
+            <article class="about-chapter">
+              <div class="chapter-head">
+                <span class="chapter-num" aria-hidden="true">I</span>
+                <span class="chapter-title" data-copy="about.ch1">运行时与异构算力</span>
+              </div>
+              <p data-copy="about.p2">过去一年，我在天数智芯从事模型应用测试开发，关注 vLLM、CUDA、模型运行时和异构加速环境。我的工作从安装部署开始，经过依赖兼容、结果正确性、性能回归和问题复现，最后留下可审查的测试证据。</p>
+            </article>
+            <article class="about-chapter">
+              <div class="chapter-head">
+                <span class="chapter-num" aria-hidden="true">II</span>
+                <span class="chapter-title" data-copy="about.ch2">视觉算法与计算光学</span>
+              </div>
+              <p data-copy="about.p3">此前，我参与智慧交通项目的算法研发与产品化，完成车牌结构化识别和交通垂域视觉语言模型的落地；更早在光子芯片研究院研究散射成像与像差补偿，参与发表 8 篇论文。</p>
+            </article>
+            <article class="about-chapter">
+              <div class="chapter-head">
+                <span class="chapter-num" aria-hidden="true">III</span>
+                <span class="chapter-title" data-copy="about.ch3">可审查的工程方法</span>
+              </div>
+              <p data-copy="about.p4">我喜欢把一个模糊的问题拆成清晰的 What、Why 和 How，再把答案写进代码、测试和文档里。</p>
+            </article>
+          </div>
+            </div>
+          </div>
         </div>
-        <div class="about-copy">
-          <p data-copy="about.p1">我是王昊，一名 AI 应用测试工程师。我在模型、基础设施和使用者之间工作，让复杂的 AI 系统能被运行、被解释，也能在下一次迭代中被重新验证。</p>
-          <p data-copy="about.p2">过去一年，我在天数智芯从事模型应用测试开发，关注 vLLM、CUDA、模型运行时和异构加速环境。我的工作从安装部署开始，经过依赖兼容、结果正确性、性能回归和问题复现，最后留下可审查的测试证据。</p>
-          <p data-copy="about.p3">此前，我参与智慧交通项目的算法研发与产品化，完成车牌结构化识别和交通垂域视觉语言模型的落地；更早在光子芯片研究院研究散射成像与像差补偿，参与发表 8 篇论文。</p>
-          <p data-copy-html="about.p4">我喜欢把一个模糊的问题拆成清晰的 What、Why 和 How，再把答案写进代码、测试和文档里。欢迎从 <a href="https://me.redheartsecretman.top/" target="_blank" rel="noopener noreferrer">完整简历</a> 了解我的经历。</p>
-        </div>
+
+        <div class="folio-spine" aria-hidden="true"></div>
       </section>
 
-      <section id="contact" class="contact section paper" aria-labelledby="contact-title">
-        <div class="contact-lead">
-          <p class="section-kicker" data-copy="contact.kicker">CONTACT</p>
-          <h2 id="contact-title" data-copy-html="contact.title">Have a problem<br><em>worth solving?</em></h2>
-          <p data-copy="contact.description">如果你正在构建 AI 产品、推理平台或开发者工具，欢迎和我聊聊。</p>
-        </div>
-        <div class="contact-grid">
-          <div class="contact-item"><span class="contact-label" data-copy="contact.emailLabel">General enquiries</span><a href="mailto:wh18307094479@gmail.com">wh18307094479@gmail.com</a></div>
-          <div class="contact-item"><span class="contact-label" data-copy="contact.resumeLabel">Résumé</span><a href="https://me.redheartsecretman.top/" target="_blank" rel="noopener noreferrer">me.redheartsecretman.top</a></div>
-          <div class="contact-item"><span class="contact-label" data-copy="contact.socialLabel">Social</span><a href="https://github.com/RedHeartSecretMan" target="_blank" rel="noopener noreferrer">GitHub</a></div>
-          <div class="contact-item"><span class="contact-label" data-copy="contact.locationLabel">Based in</span><span data-copy="contact.location">Shanghai, China</span></div>
+      <section id="contact" class="contact section obsidian" aria-labelledby="contact-title">
+        <canvas class="contact-stage-canvas" data-metal-canvas aria-hidden="true"></canvas>
+        <div class="contact-inner">
+          <div class="contact-lead" data-reveal>
+            <h2 id="contact-title" data-silk-headline data-copy-html="contact.title">Have a problem<br><em>worth solving?</em></h2>
+            <p data-copy="contact.description">如果你正在构建 AI 产品、推理平台或开发者工具，欢迎和我聊聊。</p>
+          </div>
+
+          <div class="calling-card-stage" data-reveal>
+            <div class="metal-plaque-frame" data-metal-slot>
+              <div class="metal-plaque-fallback">
+                <a class="calling-email" data-contact-channel="email" href="mailto:wh18307094479@gmail.com">wh18307094479@gmail.com</a>
+                <p class="calling-note" data-copy="contact.cardNote">大模型推理测试 · 异构算力工程 · 可复现 AI 工具链</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="contact-ledger" data-reveal>
+            <div class="ledger-item" data-contact-channel="resume">
+              <span class="contact-label" data-copy="contact.resumeLabel">交互简历</span>
+              <a href="https://me.redheartsecretman.top/" target="_blank" rel="noopener noreferrer">me.redheartsecretman.top</a>
+            </div>
+            <div class="ledger-item" data-contact-channel="github">
+              <span class="contact-label" data-copy="contact.socialLabel">开源代码</span>
+              <a href="https://github.com/RedHeartSecretMan" target="_blank" rel="noopener noreferrer">@RedHeartSecretMan</a>
+            </div>
+            <div class="ledger-item" data-contact-channel="scholar">
+              <span class="contact-label" data-copy="contact.scholarLabel">学术论文</span>
+              <a href="https://scholar.google.com/citations?user=DSZT_oUAAAAJ&hl=zh-CN" target="_blank" rel="noopener noreferrer">Google Scholar</a>
+            </div>
+            <div class="ledger-item" data-contact-channel="location">
+              <span class="contact-label" data-copy="contact.locationLabel">常驻城市</span>
+              <span class="ledger-static" data-copy="contact.location">中国 · 上海</span>
+            </div>
+          </div>
         </div>
       </section>
     </main>
 
-    <footer class="site-footer paper"><span>© <span data-year>2026</span> WANG HAO</span><span>REDHEARTSECRETMAN.TOP</span><a href="#home" data-copy="footer.top">Back to top</a></footer>
-    <script src="./redirect.js?v=crt-stage-1"></script>
+    <footer class="site-footer obsidian">
+      <div class="footer-seal">
+        <svg class="globe-seal" viewBox="0 0 64 36" width="54" height="30" fill="none" aria-hidden="true">
+          <ellipse cx="32" cy="18" rx="28" ry="15" stroke="currentColor" stroke-width="1.35"/>
+          <ellipse cx="32" cy="18" rx="18" ry="15" stroke="currentColor" stroke-width="1.1"/>
+          <ellipse cx="32" cy="18" rx="8" ry="15" stroke="currentColor" stroke-width="1.1"/>
+          <line x1="4" y1="18" x2="60" y2="18" stroke="currentColor" stroke-width="1.1"/>
+          <path d="M9 10.5c14 3.5 32 3.5 46 0M9 25.5c14-3.5 32-3.5 46 0" stroke="currentColor" stroke-width="1.05"/>
+        </svg>
+        <span class="seal-caption" data-copy="footer.seal">MODEL SYSTEMS · VERIFIABLE AI</span>
+      </div>
+
+      <div class="footer-center">
+        <div class="footer-brand">
+          <svg class="brand-logo brand-logo-mono" viewBox="8 8 48 48" width="20" height="20" aria-hidden="true">
+            <polygon class="crest-ink" points="11,10 22,15.5 20,22 12.5,24.5 15.5,18"/>
+            <polygon class="crest-ink" points="53,10 42,15.5 44,22 51.5,24.5 48.5,18"/>
+            <polygon class="crest-ink" points="11,27.5 18,29.5 16,35.5 21.5,41.5 28.5,52 28.5,56 16.5,44.5 12.5,37 15,33.5"/>
+            <polygon class="crest-ink" points="53,27.5 46,29.5 48,35.5 42.5,41.5 35.5,52 35.5,56 47.5,44.5 51.5,37 49,33.5"/>
+            <path class="crest-ink" d="M24.5 14.5h15v3.2h-5.9v3.5h4.2v3h-4.2v3.6h6.4V31H24v-3.2h6.4v-3.6h-4.2v-3h4.2v-3.5h-5.9v-3.2Z"/>
+            <polygon class="crest-core" points="19.5,33.2 29,36.2 26.8,39.4 20.8,36.8"/>
+            <polygon class="crest-core" points="44.5,33.2 35,36.2 37.2,39.4 43.2,36.8"/>
+            <polygon class="crest-core" points="32,40.4 37,44.4 32,51.2 27,44.4"/>
+          </svg>
+          <span class="footer-brand-name">WANG HAO</span>
+        </div>
+        <span class="footer-meta">© <span data-year>2026</span> WANG HAO · REDHEARTSECRETMAN.TOP</span>
+      </div>
+
+      <div class="footer-return">
+        <svg class="laurel" viewBox="0 0 22 40" width="16" height="30" fill="none" aria-hidden="true">
+          <path d="M18 36C7 29 5 15 15 4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+          <path d="M13 31c-4-1-6-4-7-7M10 23c-4-2-5-5-5-8M11 14c-3-2-3-5-2-8" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>
+        </svg>
+        <a href="#home" data-copy="footer.top">Back to top</a>
+        <svg class="laurel laurel-right" viewBox="0 0 22 40" width="16" height="30" fill="none" aria-hidden="true">
+          <path d="M18 36C7 29 5 15 15 4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/>
+          <path d="M13 31c-4-1-6-4-7-7M10 23c-4-2-5-5-5-8M11 14c-3-2-3-5-2-8" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>
+        </svg>
+      </div>
+    </footer>
+
+    <div class="dossier-theater" data-dossier-theater aria-hidden="true">
+      <div class="theater-backdrop"></div>
+
+      <!-- Unified obsidian sumi ink-diffusion handoff matching me.redheartsecretman.top LoadingScreen -->
+      <div class="theater-diffusion-shell">
+        <div class="theater-diffusion-bloom" data-diffusion-bloom></div>
+        <div class="theater-diffusion-horizon" data-diffusion-horizon></div>
+        <div class="theater-arrival" data-theater-arrival>
+          <div class="arrival-ring-wrap">
+            <svg class="arrival-ring" viewBox="0 0 80 80" width="74" height="74">
+              <circle class="arrival-track" cx="40" cy="40" r="34"/>
+              <circle class="arrival-arc" data-arrival-arc cx="40" cy="40" r="34"/>
+            </svg>
+            <svg class="arrival-crest" viewBox="8 8 48 48" width="26" height="26" aria-hidden="true">
+              <polygon class="crest-ink" points="11,10 22,15.5 20,22 12.5,24.5 15.5,18"/>
+              <polygon class="crest-ink" points="53,10 42,15.5 44,22 51.5,24.5 48.5,18"/>
+              <polygon class="crest-ink" points="11,27.5 18,29.5 16,35.5 21.5,41.5 28.5,52 28.5,56 16.5,44.5 12.5,37 15,33.5"/>
+              <polygon class="crest-ink" points="53,27.5 46,29.5 48,35.5 42.5,41.5 35.5,52 35.5,56 47.5,44.5 51.5,37 49,33.5"/>
+              <path class="crest-ink" d="M24.5 14.5h15v3.2h-5.9v3.5h4.2v3h-4.2v3.6h6.4V31H24v-3.2h6.4v-3.6h-4.2v-3h4.2v-3.5h-5.9v-3.2Z"/>
+              <polygon class="crest-core" points="19.5,33.2 29,36.2 26.8,39.4 20.8,36.8"/>
+              <polygon class="crest-core" points="44.5,33.2 35,36.2 37.2,39.4 43.2,36.8"/>
+              <polygon class="crest-core" points="32,40.4 37,44.4 32,51.2 27,44.4"/>
+            </svg>
+          </div>
+          <span class="arrival-title">Wang Hao</span>
+          <span class="arrival-domain">ME.REDHEARTSECRETMAN.TOP</span>
+        </div>
+      </div>
+    </div>
+
+    <script src="./redirect.js?v=crt-stage-89"></script>
   </body>
 </html>

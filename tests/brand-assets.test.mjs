@@ -7,11 +7,13 @@ const favicon = readFileSync(new URL('../favicon.svg', import.meta.url), 'utf8')
 const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
 const workflow = readFileSync(new URL('../.github/workflows/deploy.yml', import.meta.url), 'utf8');
 
-test('brand and documented assets match the current homepage', () => {
-  assert.match(html, /favicon\.svg\?v=5/);
-  assert.match(favicon, /#f0d7bd/);
-  assert.match(favicon, /#e9957d/);
-  assert.match(favicon, /#9789e6/);
+test('brand Tiger-Wang crest assets and favicon match the current homepage', () => {
+  assert.match(html, /favicon\.svg\?v=7/);
+  assert.match(html, /class="brand-logo"/);
+  assert.match(html, /class="crest-ink"/);
+  assert.match(html, /class="crest-core"/);
+  assert.match(favicon, /#f4ede2/i);
+  assert.match(favicon, /#e6493b/i);
   assert.match(readme, /!\[主页首屏预览\]\(docs\/preview\.jpg\)/);
   assert.doesNotMatch(workflow, /three\.core\.js/);
 });
