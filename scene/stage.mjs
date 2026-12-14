@@ -755,7 +755,7 @@ function paintBoot(canvas, language, progress) {
   context.font = `italic 500 ${Math.round(height * 0.088)}px ${SERIF}`;
   context.fillText('WANG HAO', width / 2, height * 0.44);
 
-  // Match exact optical height and visual weight between VT323 Latin, v0.2.0 tag, and Songti CJK
+  // Match exact optical height and visual weight between VT323 Latin, the v0.1.0 tag, and Songti CJK
   context.fillStyle = 'rgba(232, 224, 218, 0.82)';
   const prefix = 'MACINTOSH WH-84  //  ';
   const suffix = language === 'zh' ? '信号同步中' : 'SIGNAL LOCK';
@@ -793,7 +793,7 @@ function paintBoot(canvas, language, progress) {
   context.textAlign = 'center';
   context.fillStyle = 'rgba(240, 198, 162, 0.70)';
   context.font = `${Math.round(height * 0.031)}px ${MONO}`;
-  context.fillText('v0.2.0  ·  REDHEARTSECRETMAN.TOP', width / 2, height * 0.705);
+  context.fillText('v0.1.0  ·  REDHEARTSECRETMAN.TOP', width / 2, height * 0.705);
   context.textAlign = 'left';
 }
 

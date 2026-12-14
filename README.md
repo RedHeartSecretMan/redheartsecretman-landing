@@ -1,50 +1,52 @@
-# 王昊的个人主页
+# Wang Hao — Personal Site
 
-面向模型应用测试开发、推理系统、视觉算法与可复现 AI 工具的个人主页。零构建、纯静态 ES Module，整页由滚动驱动的三段 Three.js 舞台与一层档案式版式组成：暗房里的 Macintosh 工作站（Home）、35mm 胶片环（Work）、竖向打开的硬质文件夹（About 与 Contact）。
+English · [简体中文](README.zh-CN.md)
 
-[访问主页](https://redheartsecretman.top/) · [GitHub](https://github.com/RedHeartSecretMan) · [Google Scholar](https://scholar.google.com/citations?user=DSZT_oUAAAAJ&hl=zh-CN) · [交互简历](https://me.redheartsecretman.top/)
+A record of my work in model application testing, inference systems, vision algorithms and reproducible AI tooling. Nothing is built ahead of time; the browser loads ES modules directly. Scrolling moves through four sections: a Macintosh workstation in a darkroom, a 35mm film ring, and a hardcover portfolio opened vertically. The upper leaf holds the introduction; the lower leaf holds contact details.
 
-![主页首屏预览](docs/preview.jpg)
+[Landing](https://redheartsecretman.top/) · [GitHub](https://github.com/RedHeartSecretMan) · [Google Scholar](https://scholar.google.com/citations?user=DSZT_oUAAAAJ&hl=zh-CN) · [Résumé](https://me.redheartsecretman.top/)
 
-## 快速开始
+![Homepage preview](docs/preview.jpg)
+
+## Quick start
 
 ```bash
 python3 -m http.server 4173
 ```
 
-打开 <http://localhost:4173/>。三段 WebGL 场景都需要经 HTTP 访问，直接打开 `file://` 不会加载。
+Open <http://localhost:4173/>. Three live 3D scenes require an HTTP origin; opening the page as a `file://` URL will not load them.
 
-## 页面结构
+## What the page contains
 
-- **Home — 暗房工作站**：程序化建模的 Macintosh 128K、58 键 M0110 键盘、M0100 鼠标与 3.5 英寸软驱；电源开关触发 1984 式 CRT 收缩，软驱弹出带虎纹「王」字标签的软盘。点击屏幕、键盘或鼠标沿视线缓缓推进，与滚轮节奏一致。
-- **Work — 35mm 胶片环**：10 项作品（8 个开源仓库 + 2 篇光学期刊论文）各配 4K 实时画面；支持拖拽、横向滚轮、方向键与圆点分页，点击胶片直达项目。
-- **About — 硬质文件夹上半页**：黑布纹硬壳托着五层对齐的棉纸（自下而上靛、金、铜、朱、象牙），象牙纸面承载正文；书脊装有 CNC 钛金属双颚纸夹，上颚压住纸叠。点击档案信封，火漆封印脱开、V 形封口展开，随后进入交互简历。
-- **Contact — 硬质文件夹下半页**：同一册文件夹的另一半外壳与内凹展示槽，3D CNC 钛金属铭牌通过 18 节点 Verlet 编织挂绳吊在书脊纸夹下，随滚动、拖拽、翻转与鼠标扫拂实时摆动。
-- **无障碍与降级**：无 WebGL 时降级为可读文档；`prefers-reduced-motion` 跳过开机与连续动画；中英文可无缝切换。
+- **Home**: a procedurally modelled Macintosh 128K, M0110 keyboard, M0100 mouse and 3.5-inch floppy drive. The power switch collapses the CRT into a bright line the way the 1984 machine did, and the drive ejects a floppy labelled with the tiger-and-王 crest. Clicking the screen, keyboard or mouse dollies the camera into the glass at the same pace as the wheel.
+- **Work**: ten projects on a 35mm film ring, eight open-source repositories and two photonics papers, each with a live 4K frame. Switch with drag, horizontal wheel, arrow keys or the dots; clicking a frame opens the project.
+- **About**: five cotton sheets stacked on a black bookcloth board, indigo, gold, copper, vermilion and ivory from bottom to top. The ivory sheet carries the text, and a titanium clamp on the spine holds the stack. Clicking the dossier envelope releases the wax seal, swings the flap open and continues into the Résumé.
+- **Contact**: the lower leaf of the same portfolio, with a titanium nameplate hung from the spine clamp on a braided cord that sways with scrolling, dragging and the pointer.
+- **Accessibility**: without WebGL the page falls back to a readable document; `prefers-reduced-motion` skips the boot sequence and continuous motion; both languages switch at any time.
 
-## 实现地图
+## Files
 
-| 文件 | 职责 |
+| File | Responsibility |
 | --- | --- |
-| `index.html` | 语义结构、四段内容、三块 WebGL 画布与回退卡片 |
-| `styles.css` | 自托管字体、纸张/硬壳/书脊版式、无 WebGL 回退 |
-| `redirect.js` | 双语文案、轮播与输入、滚动到舞台的桥接、三段场景启动 |
-| `scene/stage.mjs` | 暗房、地台、雾场、CRT 与胶片环、穿屏过渡 |
-| `scene/macintosh.mjs` | 程序化 Macintosh 主机、曲面 CRT、键盘、鼠标、软驱 |
-| `scene/post.mjs` | HDR 泛光、光学混合、曲面暗角、色散与颗粒 |
-| `scene/cards.mjs` | 10 项作品的 4K 实时画面 |
-| `scene/textures.mjs` / `scene/type.mjs` / `scene/timeline.mjs` | 大理石与镶嵌贴图、画布排版、缓动数学 |
-| `scene/paper-envelope.mjs` | 3D 档案信封、火漆与信纸展开、全屏墨染交接 |
-| `scene/metal-plaque.mjs` | 3D 钛金属铭牌、吊耳、Verlet 编织挂绳、内嵌 OLED |
-| `fonts/` / `vendor/` | STIX Two Text 与 VT323（SIL OFL）、Three.js（MIT） |
+| `index.html` | Page structure, four sections, three WebGL canvases and fallback cards |
+| `styles.css` | Self-hosted fonts, paper and hardcover layout, no-WebGL fallback |
+| `redirect.js` | Bilingual copy, carousel input, scroll-to-stage bridge, scene startup |
+| `scene/stage.mjs` | Darkroom, floor, fog, CRT and film ring, screen transition |
+| `scene/macintosh.mjs` | Procedural Macintosh, curved CRT, keyboard, mouse, floppy drive |
+| `scene/post.mjs` | Bloom, screen-space blend, barrel vignette, dispersion and grain |
+| `scene/cards.mjs` | Live 4K frames for the ten projects |
+| `scene/textures.mjs`, `scene/type.mjs`, `scene/timeline.mjs` | Marble and inlay textures, canvas typography, easing math |
+| `scene/paper-envelope.mjs` | 3D dossier envelope, wax seal, letter unfold, full-screen ink handoff |
+| `scene/metal-plaque.mjs` | Titanium nameplate, bail, braided cord, recessed display |
+| `fonts/`, `vendor/` | STIX Two Text and VT323 fonts, Three.js runtime |
 
-更细的模块关系、文件夹与纸叠尺寸、挂绳物理参数见 [docs/architecture.md](docs/architecture.md)。
+Module relationships, folio dimensions and cord parameters are documented in [docs/architecture.md](docs/architecture.md).
 
-## 版本与缓存
+## Cache versioning
 
-`index.html` 里的样式、`redirect.js` 与 `scene/stage.mjs` 入口带 `?v=crt-stage-NN` 版本号；改动样式或场景后把 `index.html` 与 `redirect.js` 中的版本号一起加一。`scene/*.mjs` 之间的内部引用不带版本号，避免出现多个互相失效的缓存键。
+`index.html` appends `?v=crt-stage-NN` to the stylesheet, `redirect.js` and `scene/stage.mjs`. After changing styles or a scene, increment that value in both `index.html` and `redirect.js`. Imports between `scene/*.mjs` files carry no version, so a module can never be loaded twice under two keys.
 
-## 验证
+## Verification
 
 ```bash
 node --test tests/*.test.mjs
@@ -52,10 +54,14 @@ for f in redirect.js scene/*.mjs; do node --check "$f"; done
 git diff --check
 ```
 
-测试覆盖品牌徽章与 favicon、Macintosh 曲面 CRT 几何与 UV、四段结构与简历入口、10 项作品与 Google Scholar 链接、轮播输入与动态标题、双语文案完整性、自托管字体与许可证、无 WebGL 降级、以及 GitHub Pages 部署产物完整性。
+Tests cover the brand crest and favicon, Macintosh curved-CRT geometry and texture orientation, all four sections and the résumé entry point, the ten projects and Google Scholar links, carousel input and kinetic titles, bilingual copy completeness, self-hosted fonts and licences, the no-WebGL fallback, and the GitHub Pages artifact.
 
-## 许可
+## Version
 
-- 字体：STIX Two Text、VT323，SIL Open Font License（见 `fonts/`）。
-- Three.js r169：MIT（见 `vendor/THREE-LICENSE.txt`）。
-- 虎纹「王」字徽章与全部 3D 场景均为本项目程序化生成，无第三方模型或贴图。
+The current release is 0.1.0. See [CHANGELOG.md](CHANGELOG.md) for what changed.
+
+## Licence
+
+- STIX Two Text and VT323 are used under the SIL Open Font License; licence files live in `fonts/`.
+- Three.js r169 is used under the MIT licence; the licence file is `vendor/THREE-LICENSE.txt`.
+- The tiger-and-王 crest and every 3D scene are generated by this project's own code; no third-party models or textures are used.
