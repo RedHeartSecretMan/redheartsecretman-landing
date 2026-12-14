@@ -42,6 +42,7 @@
   --mono: 'VT323', 'SFMono-Regular', Menlo, monospace;
   --tech: 'STIX Two Text', 'Songti SC', 'STSong', 'Noto Serif SC', Georgia, serif;
   --gutter: clamp(22px, 4.4vw, 68px);
+  --folio-rim: clamp(12px, 1.5vw, 24px);
   --header: 72px;
 }
 
@@ -544,7 +545,7 @@ body.reveal-ready [data-reveal].is-visible {
 /* About: Vertically Opened Hardcover Portfolio Upper Leaf + 5-Sheet Archival Paper Stack */
 .paper {
   position: relative;
-  z-index: 12;
+  z-index: 13;
   /* Matte obsidian linen bookboard wrapping the 5-sheet stack and continuing into Contact */
   background-color: #0d0c12;
   background-image:
@@ -572,7 +573,7 @@ body.webgl-ready .paper {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 14px clamp(12px, 1.5vw, 24px) 0;
+  padding: 14px var(--folio-rim) 0;
 }
 
 /* Physical 5-sheet archival stack resting on the upper hardcover board:
@@ -676,7 +677,8 @@ body.webgl-ready .paper {
   transform: translateZ(0);
 }
 @media (max-width: 760px) {
-  .about { padding: 10px 8px 0; }
+  :root { --folio-rim: 8px; }
+  .about { padding: 10px var(--folio-rim) 0; }
   .folio-stack { padding: 16px 0 20px; }
   .folio-sheet--gold { top: 4px; bottom: 5px; }
   .folio-sheet--copper { top: 8px; bottom: 10px; }
@@ -689,7 +691,7 @@ body.webgl-ready .paper {
   max-width: 1220px;
   margin: auto;
   padding-inline: var(--gutter);
-  padding-bottom: clamp(28px, 4vh, 48px);
+  padding-bottom: clamp(38px, 5vh, 56px);
 }
 .about-title-block {
   max-width: 920px;
@@ -976,38 +978,94 @@ body.envelope-3d-ready .envelope-fallback {
   color: rgba(243, 237, 226, 0.5);
 }
 
-/* Debossed linen bookbinding spine hinge joining the upper About folio leaf and lower Contact leaf */
+/* Concave bookbinding linen spine hinge joining the upper About folio leaf and lower Contact leaf */
 .folio-spine {
   position: relative;
-  z-index: 2;
-  width: calc(100% + clamp(12px, 1.5vw, 24px) * 2);
-  margin-left: calc(clamp(12px, 1.5vw, 24px) * -1);
-  height: 30px;
+  z-index: 6;
+  width: calc(100% + var(--folio-rim) * 2);
+  margin-left: calc(var(--folio-rim) * -1);
+  height: 46px;
   flex-shrink: 0;
-  background: linear-gradient(180deg, #0b0a10 0%, #09090d 100%);
+  overflow: visible;
+  background-color: #09080d;
+  background-image:
+    repeating-linear-gradient(90deg, rgba(255, 252, 246, 0.015) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(0deg, rgba(255, 252, 246, 0.012) 0 1px, transparent 1px 3px),
+    linear-gradient(
+      180deg,
+      #14131c 0%,
+      #09080e 14%,
+      #040407 20%,
+      #121119 25%,
+      #0a090f 36%,
+      #040406 50%,
+      #0a090f 64%,
+      #13121a 75%,
+      #040407 80%,
+      #0c0b11 88%,
+      #16151e 98%,
+      #0e0d14 100%
+    );
+  box-shadow:
+    inset 1px 0 0 rgba(255, 250, 244, 0.055),
+    inset -1px 0 0 rgba(255, 250, 244, 0.055),
+    inset 0 1px 0 rgba(255, 250, 244, 0.06),
+    inset 0 -1px 0 rgba(255, 250, 244, 0.085);
 }
+/* Symmetrical pressed French-groove hinge channels + recessed center 180-deg fold crease */
 .folio-spine::before,
 .folio-spine::after {
   content: '';
   position: absolute;
   left: 0;
   right: 0;
-  height: 2px;
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0.68) 0 1px, rgba(255, 250, 244, 0.055) 1px 2px);
+  pointer-events: none;
 }
-.folio-spine::before { top: 10px; }
-.folio-spine::after { top: 18px; }
+.folio-spine::before {
+  top: 9px;
+  bottom: 9px;
+  border-top: 1px solid rgba(255, 248, 236, 0.065);
+  border-bottom: 1px solid rgba(255, 248, 236, 0.065);
+  box-shadow:
+    inset 0 4px 8px rgba(0, 0, 0, 0.68),
+    inset 0 -4px 8px rgba(0, 0, 0, 0.68);
+}
+.folio-spine::after {
+  top: 50%;
+  height: 2px;
+  transform: translateY(-50%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(0, 0, 0, 0.85) 8%,
+    rgba(255, 246, 232, 0.09) 50%,
+    rgba(0, 0, 0, 0.85) 92%,
+    transparent 100%
+  );
+}
+/* Symmetrical twin CNC brushed-titanium spring paper clamp straddling the spine:
+   upper jaw bites onto the 5-sheet About stack, lower jaw rests empty on the Contact hardcover */
+.folio-clip {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 304px;
+  height: 126px;
+  transform: translate(-50%, -50%);
+  z-index: 8;
+  pointer-events: none;
+  display: block;
+}
 @media (max-width: 760px) {
-  .folio-spine {
-    width: calc(100% + 16px);
-    margin-left: -8px;
-    height: 24px;
+  .folio-spine { height: 34px; }
+  .folio-spine::before { top: 6px; bottom: 6px; }
+  .folio-clip {
+    width: 222px;
+    height: 92px;
   }
-  .folio-spine::before { top: 8px; }
-  .folio-spine::after { top: 15px; }
 }
 
-/* Contact & Footer: Unified Full-Bleed 3D Architectural CNC Titanium Studio */
+/* Contact & Footer: Lower Hardcover Portfolio Leaf Hosting the 3D CNC Titanium Plaque */
 .obsidian {
   position: relative;
   z-index: 12;
@@ -1015,7 +1073,7 @@ body.envelope-3d-ready .envelope-fallback {
   color: var(--paper);
 }
 .site-footer.obsidian {
-  background-image: linear-gradient(180deg, #090a0e 0%, #060609 100%);
+  background-image: linear-gradient(180deg, #07070b 0%, #050508 100%);
 }
 .contact {
   position: relative;
@@ -1023,9 +1081,11 @@ body.envelope-3d-ready .envelope-fallback {
   min-height: calc(100svh - 116px);
   display: flex;
   align-items: center;
-  padding: calc(var(--header) + clamp(16px, 2.8vh, 36px)) var(--gutter) clamp(22px, 3.4vh, 40px);
+  padding: calc(var(--header) + clamp(16px, 2.8vh, 36px)) calc(var(--gutter) + var(--folio-rim)) clamp(34px, 4.2vh, 52px);
+  border-radius: 0 0 8px 8px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.72);
 }
-/* Full-bleed WebGL metal studio canvas spanning 100% of #contact — ZERO boxed cutoff, ZERO 8-bit banding! */
+/* Full-bleed WebGL metal studio canvas spanning 100% of #contact — pixel-exact raycasting */
 .contact-stage-canvas {
   display: none;
   position: absolute;
@@ -1037,6 +1097,49 @@ body.envelope-3d-ready .envelope-fallback {
 }
 body.metal-3d-ready .contact-stage-canvas {
   display: block;
+}
+/* Lower hardcover bookcloth board perimeter framing the recessed Contact mounting well:
+   mirrors #about's exact left/right linen rim & bottom board edge with zero pointer interference */
+.contact-folio-frame {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  border-left: var(--folio-rim) solid #0d0c12;
+  border-right: var(--folio-rim) solid #0d0c12;
+  border-bottom: 14px solid #0d0c12;
+  border-radius: 0 0 8px 8px;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 248, 236, 0.06),
+    inset 0 14px 28px rgba(0, 0, 0, 0.42),
+    inset 0 -10px 22px rgba(0, 0, 0, 0.36);
+}
+.contact-folio-frame::before {
+  content: '';
+  position: absolute;
+  inset: 0 calc(var(--folio-rim) * -1) -14px;
+  border-radius: 0 0 8px 8px;
+  pointer-events: none;
+  background-image:
+    repeating-linear-gradient(90deg, rgba(255, 252, 246, 0.014) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(0deg, rgba(255, 252, 246, 0.012) 0 1px, transparent 1px 3px);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  padding: 0 var(--folio-rim) 14px;
+  box-shadow:
+    inset 1px 0 0 rgba(255, 250, 244, 0.055),
+    inset -1px 0 0 rgba(255, 250, 244, 0.055),
+    inset 0 -1px 0 rgba(255, 250, 244, 0.09);
+}
+@media (max-width: 760px) {
+  .contact-folio-frame { border-bottom-width: 10px; }
+  .contact-folio-frame::before { inset: 0 calc(var(--folio-rim) * -1) -10px; padding: 0 var(--folio-rim) 10px; }
 }
 .contact-inner {
   position: relative;

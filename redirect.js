@@ -1137,7 +1137,7 @@
     const theater = query('[data-dossier-theater]');
     if (!hostLink || !envelopeCanvas) return;
     try {
-      const { initPaperEnvelope } = await import('./scene/paper-envelope.mjs?v=crt-stage-89');
+      const { initPaperEnvelope } = await import('./scene/paper-envelope.mjs?v=crt-stage-94');
       paperEnvelope = initPaperEnvelope({
         hostLink,
         canvas: envelopeCanvas,
@@ -1419,7 +1419,7 @@
       if (!stage) releaseBootVeil();
     }, 3500);
     try {
-      const { createStage } = await import('./scene/stage.mjs?v=crt-stage-89');
+      const { createStage } = await import('./scene/stage.mjs?v=crt-stage-94');
       clearTimeout(bootFailsafe);
       let lastCrtBoot = -1;
       stage = await createStage({
@@ -1485,7 +1485,7 @@
     const metalSlot = query('[data-metal-slot]');
     if (!contactSection || !metalCanvas) return;
     try {
-      const { initMetalPlaque } = await import('./scene/metal-plaque.mjs?v=crt-stage-89');
+      const { initMetalPlaque } = await import('./scene/metal-plaque.mjs?v=crt-stage-94');
       metalPlaque = initMetalPlaque({
         section: contactSection,
         canvas: metalCanvas,

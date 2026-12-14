@@ -365,6 +365,92 @@ function createBrushedTitaniumMaps() {
   return { bumpTex, roughTex, sideBump };
 }
 
+// Procedural seamless diagonal diamond-braid paracord / silk-nylon PBR maps (albedo, bump, roughness)
+function createBraidedCordMaps() {
+  const w = 128;
+  const h = 256;
+  const col = document.createElement('canvas');
+  col.width = w;
+  col.height = h;
+  const cctx = col.getContext('2d');
+
+  const bump = document.createElement('canvas');
+  bump.width = w;
+  bump.height = h;
+  const bctx = bump.getContext('2d');
+
+  const rough = document.createElement('canvas');
+  rough.width = w;
+  rough.height = h;
+  const rctx = rough.getContext('2d');
+
+  const cImg = cctx.createImageData(w, h);
+  const bImg = bctx.createImageData(w, h);
+  const rImg = rctx.createImageData(w, h);
+
+  const strands = 6;
+  for (let y = 0; y < h; y += 1) {
+    const v = y / h;
+    for (let x = 0; x < w; x += 1) {
+      const u = x / w;
+      const a = (u * strands + v * strands * 2) * Math.PI * 2;
+      const b = (u * strands - v * strands * 2) * Math.PI * 2;
+      const sA = Math.sin(a);
+      const sB = Math.sin(b);
+      const overA = Math.cos(a * 0.5) * Math.cos(b * 0.5) > 0;
+      const ridge = overA ? Math.max(0, sA * 0.5 + 0.5) : Math.max(0, sB * 0.5 + 0.5);
+      const cross = overA ? Math.max(0, sB * 0.5 + 0.5) : Math.max(0, sA * 0.5 + 0.5);
+      const height = Math.pow(ridge, 0.72) * 0.82 + cross * 0.18;
+      // Fine twisted fiber micro-striations along each braided strand
+      const fiber = Math.sin((overA ? a : b) * 4.0) * 0.08;
+      const lum = Math.max(0, Math.min(1, height + fiber));
+
+      // Subtle champagne-titanium tracer thread woven into every 3rd strand
+      const tracer = overA && Math.abs(Math.sin((u * strands + v * strands * 2) * Math.PI / 3)) > 0.92 ? 1 : 0;
+      const baseR = tracer ? 118 : 48;
+      const baseG = tracer ? 102 : 50;
+      const baseB = tracer ? 82 : 60;
+      const boost = 0.48 + lum * 0.98;
+
+      const idx = (y * w + x) * 4;
+      cImg.data[idx] = Math.min(255, Math.round(baseR * boost));
+      cImg.data[idx + 1] = Math.min(255, Math.round(baseG * boost));
+      cImg.data[idx + 2] = Math.min(255, Math.round(baseB * boost));
+      cImg.data[idx + 3] = 255;
+
+      const bv = Math.round(lum * 255);
+      bImg.data[idx] = bv;
+      bImg.data[idx + 1] = bv;
+      bImg.data[idx + 2] = bv;
+      bImg.data[idx + 3] = 255;
+
+      const rv = Math.round(220 - lum * 108);
+      rImg.data[idx] = rv;
+      rImg.data[idx + 1] = rv;
+      rImg.data[idx + 2] = rv;
+      rImg.data[idx + 3] = 255;
+    }
+  }
+  cctx.putImageData(cImg, 0, 0);
+  bctx.putImageData(bImg, 0, 0);
+  rctx.putImageData(rImg, 0, 0);
+
+  const setup = (canvasEl, isColor) => {
+    const tex = new THREE.CanvasTexture(canvasEl);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(1, 14);
+    tex.anisotropy = 8;
+    if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  };
+  return {
+    map: setup(col, true),
+    bumpMap: setup(bump, false),
+    roughnessMap: setup(rough, false),
+  };
+}
+
 // Infinity-cove radial alpha fade mask for the 3D brushed dark-steel gallery stage floor
 function createFloorAlphaTex() {
   const size = 256;
@@ -1495,6 +1581,305 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
     node.addEventListener('blur', leave, { passive: true });
   }
 
+  // 4F. Machined Top-Center Titanium Suspension Bail & Split Ring (anchors the physical Verlet lanyard cord!)
+  const bailGroup = new THREE.Group();
+  bailGroup.position.set(0, H * 0.5 + 0.032, 0);
+  plaqueGroup.add(bailGroup);
+
+  const bailBase = new THREE.Mesh(
+    new THREE.BoxGeometry(0.44, 0.11, DEPTH + 0.06),
+    monoblockFaceMat,
+  );
+  bailGroup.add(bailBase);
+
+  const bailCollar = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.066, 0.084, 0.10, 20),
+    diamondChamferMat,
+  );
+  bailCollar.position.set(0, 0.085, 0);
+  bailGroup.add(bailCollar);
+
+  const bailRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.118, 0.027, 14, 32),
+    diamondChamferMat,
+  );
+  bailRing.position.set(0, 0.21, 0);
+  bailGroup.add(bailRing);
+
+  // World-space anchor at the top inside apex of the plaque's titanium bail ring
+  const bailAnchor = new THREE.Object3D();
+  bailAnchor.position.set(0, 0.31, 0);
+  bailGroup.add(bailAnchor);
+
+  // 4G. Real 3D Physically Simulated Braided Lanyard Cord (18-node Verlet chain hanging from .folio-clip!)
+  const cordMaps = createBraidedCordMaps();
+  const cordMat = new THREE.MeshStandardMaterial({
+    map: cordMaps.map,
+    bumpMap: cordMaps.bumpMap,
+    bumpScale: 0.038,
+    roughnessMap: cordMaps.roughnessMap,
+    roughness: 1.0,
+    metalness: 0.24,
+    envMapIntensity: 1.4,
+  });
+  const brassFerruleMat = new THREE.MeshPhysicalMaterial({
+    color: 0xd8b680,
+    metalness: 0.94,
+    roughness: 0.24,
+    clearcoat: 0.28,
+    clearcoatRoughness: 0.18,
+    envMapIntensity: 1.9,
+  });
+
+  // Top swivel shackle + brushed champagne-brass crimp ferrule tucked right into the lower jaw of .folio-clip
+  const topShackleGroup = new THREE.Group();
+  const topShackleRing = new THREE.Mesh(new THREE.TorusGeometry(0.098, 0.023, 12, 28), diamondChamferMat);
+  topShackleRing.rotation.y = Math.PI * 0.5;
+  topShackleGroup.add(topShackleRing);
+  const topFerrule = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.058, 0.19, 18), brassFerruleMat);
+  topFerrule.position.set(0, -0.145, 0);
+  topShackleGroup.add(topFerrule);
+  scene.add(topShackleGroup);
+
+  // Bottom champagne-brass crimp ferrule pivoting dynamically along the incoming rope tangent into the bail ring
+  const botFerruleGroup = new THREE.Group();
+  const botFerrule = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.045, 0.19, 18), brassFerruleMat);
+  botFerrule.position.set(0, 0.095, 0);
+  botFerruleGroup.add(botFerrule);
+  scene.add(botFerruleGroup);
+
+  // Zero-allocation dynamic tubular BufferGeometry for the Verlet braided cord
+  const ROPE_NODES = 18;
+  const ROPE_TUBE_SEGS = 44;
+  const ROPE_RADIAL = 10;
+  const ROPE_RADIUS = 0.042;
+  const ropePosAttr = new THREE.BufferAttribute(new Float32Array((ROPE_TUBE_SEGS + 1) * (ROPE_RADIAL + 1) * 3), 3);
+  const ropeNormAttr = new THREE.BufferAttribute(new Float32Array((ROPE_TUBE_SEGS + 1) * (ROPE_RADIAL + 1) * 3), 3);
+  const ropeUvArr = new Float32Array((ROPE_TUBE_SEGS + 1) * (ROPE_RADIAL + 1) * 2);
+  const ropeIndices = [];
+  for (let i = 0; i <= ROPE_TUBE_SEGS; i += 1) {
+    const v = i / ROPE_TUBE_SEGS;
+    for (let j = 0; j <= ROPE_RADIAL; j += 1) {
+      const u = j / ROPE_RADIAL;
+      const idx = i * (ROPE_RADIAL + 1) + j;
+      ropeUvArr[idx * 2] = u;
+      ropeUvArr[idx * 2 + 1] = v;
+      if (i < ROPE_TUBE_SEGS && j < ROPE_RADIAL) {
+        const a = i * (ROPE_RADIAL + 1) + j;
+        const b = (i + 1) * (ROPE_RADIAL + 1) + j;
+        const c = (i + 1) * (ROPE_RADIAL + 1) + (j + 1);
+        const d = i * (ROPE_RADIAL + 1) + (j + 1);
+        ropeIndices.push(a, b, d, b, c, d);
+      }
+    }
+  }
+  const ropeGeo = new THREE.BufferGeometry();
+  ropeGeo.setAttribute('position', ropePosAttr);
+  ropeGeo.setAttribute('normal', ropeNormAttr);
+  ropeGeo.setAttribute('uv', new THREE.BufferAttribute(ropeUvArr, 2));
+  ropeGeo.setIndex(ropeIndices);
+  const ropeMesh = new THREE.Mesh(ropeGeo, cordMat);
+  ropeMesh.frustumCulled = false;
+  scene.add(ropeMesh);
+
+  // Verlet particle state (18 nodes, pre-allocated vectors — zero per-frame GC!)
+  const ropeNodes = Array.from({ length: ROPE_NODES }, () => new THREE.Vector3(0, 2, 0));
+  const ropePrev = Array.from({ length: ROPE_NODES }, () => new THREE.Vector3(0, 2, 0));
+  const ropeTopAnchor = new THREE.Vector3(0, 3.6, 0);
+  const ropeBotAnchor = new THREE.Vector3(0, 1.3, 0);
+  const ropeCurve = new THREE.CatmullRomCurve3(ropeNodes, false, 'centripetal', 0.5);
+  let ropeSegLen = 0.14;
+  let ropeInitialized = false;
+  let lastScrollY = window.scrollY || 0;
+  let scrollImpulseX = 0;
+  let scrollImpulseZ = 0;
+  const pointerWorld = new THREE.Vector3(0, 0, 0);
+  const prevPointerWorld = new THREE.Vector3(0, 0, 0);
+  let pointerWorldValid = false;
+  let pointerBrushVx = 0;
+  let pointerBrushVy = 0;
+
+  const tmpVecA = new THREE.Vector3();
+  const tmpVecB = new THREE.Vector3();
+  const tmpTan = new THREE.Vector3();
+  const tmpNorm = new THREE.Vector3();
+  const tmpBinorm = new THREE.Vector3();
+  const tmpPrevTan = new THREE.Vector3();
+  const tmpUp = new THREE.Vector3(0, 1, 0);
+  const tmpQuat = new THREE.Quaternion();
+  const rayOrigin = new THREE.Vector3();
+  const rayDir = new THREE.Vector3();
+
+  const screenNormToWorldZ0 = (nx, ny, out) => {
+    tmpVecA.set(nx * 2 - 1, -(ny * 2 - 1), 0.5).unproject(camera);
+    rayOrigin.copy(camera.position);
+    rayDir.copy(tmpVecA).sub(rayOrigin).normalize();
+    const dist = Math.abs(rayDir.z) > 1e-4 ? -rayOrigin.z / rayDir.z : 10;
+    return out.copy(rayOrigin).addScaledVector(rayDir, dist);
+  };
+
+  const resetRopeStraight = () => {
+    const span = ropeTopAnchor.distanceTo(ropeBotAnchor);
+    ropeSegLen = Math.max(0.05, (span * 1.030) / (ROPE_NODES - 1));
+    for (let i = 0; i < ROPE_NODES; i += 1) {
+      const f = i / (ROPE_NODES - 1);
+      const bowZ = Math.sin(f * Math.PI) * 0.05;
+      ropeNodes[i].lerpVectors(ropeTopAnchor, ropeBotAnchor, f);
+      ropeNodes[i].z += bowZ;
+      ropePrev[i].copy(ropeNodes[i]);
+    }
+    ropeInitialized = true;
+  };
+
+  const updateRopeGeometry = () => {
+    const posArr = ropePosAttr.array;
+    const normArr = ropeNormAttr.array;
+
+    ropeCurve.getTangent(0, tmpPrevTan).normalize();
+    tmpNorm.set(1, 0, 0);
+    if (Math.abs(tmpPrevTan.dot(tmpNorm)) > 0.92) tmpNorm.set(0, 0, 1);
+    tmpBinorm.crossVectors(tmpPrevTan, tmpNorm).normalize();
+    tmpNorm.crossVectors(tmpBinorm, tmpPrevTan).normalize();
+
+    for (let i = 0; i <= ROPE_TUBE_SEGS; i += 1) {
+      const u = i / ROPE_TUBE_SEGS;
+      ropeCurve.getPoint(u, tmpVecA);
+      ropeCurve.getTangent(u, tmpTan).normalize();
+      if (i > 0) {
+        tmpVecB.crossVectors(tmpPrevTan, tmpTan);
+        const sinA = tmpVecB.length();
+        if (sinA > 1e-5) {
+          tmpVecB.divideScalar(sinA);
+          const angle = Math.asin(Math.min(1, sinA));
+          tmpQuat.setFromAxisAngle(tmpVecB, angle);
+          tmpNorm.applyQuaternion(tmpQuat).normalize();
+          tmpBinorm.crossVectors(tmpTan, tmpNorm).normalize();
+        }
+        tmpPrevTan.copy(tmpTan);
+      }
+
+      for (let j = 0; j <= ROPE_RADIAL; j += 1) {
+        const phi = (j / ROPE_RADIAL) * Math.PI * 2;
+        const c = Math.cos(phi);
+        const s = Math.sin(phi);
+        const nx = tmpNorm.x * c + tmpBinorm.x * s;
+        const ny = tmpNorm.y * c + tmpBinorm.y * s;
+        const nz = tmpNorm.z * c + tmpBinorm.z * s;
+        const idx = (i * (ROPE_RADIAL + 1) + j) * 3;
+        posArr[idx] = tmpVecA.x + nx * ROPE_RADIUS;
+        posArr[idx + 1] = tmpVecA.y + ny * ROPE_RADIUS;
+        posArr[idx + 2] = tmpVecA.z + nz * ROPE_RADIUS;
+        normArr[idx] = nx;
+        normArr[idx + 1] = ny;
+        normArr[idx + 2] = nz;
+      }
+    }
+    ropePosAttr.needsUpdate = true;
+    ropeNormAttr.needsUpdate = true;
+
+    topShackleGroup.position.copy(ropeNodes[0]);
+    tmpVecA.subVectors(ropeNodes[1], ropeNodes[0]).normalize();
+    tmpQuat.setFromUnitVectors(tmpUp, tmpVecA.clone().negate());
+    topShackleGroup.quaternion.copy(tmpQuat);
+
+    botFerruleGroup.position.copy(ropeNodes[ROPE_NODES - 1]);
+    tmpVecB.subVectors(ropeNodes[ROPE_NODES - 2], ropeNodes[ROPE_NODES - 1]).normalize();
+    tmpQuat.setFromUnitVectors(tmpUp, tmpVecB);
+    botFerruleGroup.quaternion.copy(tmpQuat);
+  };
+
+  const stepRopePhysics = (dt, t) => {
+    plaqueGroup.updateMatrixWorld(true);
+    bailAnchor.getWorldPosition(ropeBotAnchor);
+    if (!ropeInitialized) {
+      resetRopeStraight();
+      updateRopeGeometry();
+      return;
+    }
+
+    const span = ropeTopAnchor.distanceTo(ropeBotAnchor);
+    const targetSegLen = Math.max(0.05, (span * 1.030) / (ROPE_NODES - 1));
+    ropeSegLen += (targetSegLen - ropeSegLen) * 0.14;
+
+    if (reduceMotion) {
+      resetRopeStraight();
+      updateRopeGeometry();
+      return;
+    }
+
+    const dtClamped = Math.min(0.025, Math.max(0.004, dt));
+    const dt2 = dtClamped * dtClamped;
+    const damping = 0.984;
+
+    for (let i = 1; i < ROPE_NODES - 1; i += 1) {
+      const p = ropeNodes[i];
+      const o = ropePrev[i];
+      const vx = (p.x - o.x) * damping;
+      const vy = (p.y - o.y) * damping;
+      const vz = (p.z - o.z) * damping;
+      o.copy(p);
+
+      const f = i / (ROPE_NODES - 1);
+      const belly = Math.sin(f * Math.PI);
+      const windX = (Math.sin(t * 1.35 + f * 2.6) * 0.34 + Math.cos(t * 0.78 - f * 1.8) * 0.18 + scrollImpulseX) * belly;
+      const windZ = (Math.cos(t * 1.05 + f * 2.1) * 0.15 + scrollImpulseZ) * belly;
+
+      p.x += vx + windX * dt2;
+      p.y += vy - 18.5 * dt2;
+      p.z += vz + windZ * dt2;
+
+      // Tactile cursor sweep deflection: flicking the mouse across the cord sends a damped wave along it!
+      if (pointerWorldValid) {
+        const dx = p.x - pointerWorld.x;
+        const dy = p.y - pointerWorld.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < 0.85) {
+          const influence = Math.exp(-d2 * 3.6);
+          p.x += pointerBrushVx * influence * 0.38;
+          p.y += pointerBrushVy * influence * 0.18;
+          p.z += Math.min(0.06, Math.hypot(pointerBrushVx, pointerBrushVy) * influence * 0.24);
+        }
+      }
+    }
+
+    scrollImpulseX *= 0.88;
+    scrollImpulseZ *= 0.88;
+    pointerBrushVx *= 0.72;
+    pointerBrushVy *= 0.72;
+
+    // 12 Gauss-Seidel distance constraint iterations for inextensible supple braided cord
+    for (let iter = 0; iter < 12; iter += 1) {
+      ropeNodes[0].copy(ropeTopAnchor);
+      ropeNodes[ROPE_NODES - 1].copy(ropeBotAnchor);
+      for (let i = 0; i < ROPE_NODES - 1; i += 1) {
+        const p1 = ropeNodes[i];
+        const p2 = ropeNodes[i + 1];
+        const dx = p2.x - p1.x;
+        const dy = p2.y - p1.y;
+        const dz = p2.z - p1.z;
+        const dist = Math.hypot(dx, dy, dz) || 1e-5;
+        const diff = (dist - ropeSegLen) / dist;
+        const w1 = i === 0 ? 0 : 0.5;
+        const w2 = i + 1 === ROPE_NODES - 1 ? 0 : 0.5;
+        const wSum = w1 + w2;
+        if (wSum > 0) {
+          const k1 = w1 / wSum;
+          const k2 = w2 / wSum;
+          p1.x += dx * diff * k1;
+          p1.y += dy * diff * k1;
+          p1.z += dz * diff * k1;
+          p2.x -= dx * diff * k2;
+          p2.y -= dy * diff * k2;
+          p2.z -= dz * diff * k2;
+        }
+      }
+    }
+
+    ropeNodes[0].copy(ropeTopAnchor);
+    ropeNodes[ROPE_NODES - 1].copy(ropeBotAnchor);
+    updateRopeGeometry();
+  };
+
   // --- Full-Bleed Spatial Framing + Interactive 3D Orbit / Drag / Flip ---
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
@@ -1551,6 +1936,22 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
     stageRoot.position.set(0, (0.5 - slotCenterYNorm) * worldHAtZero, 0);
     bgMat.uniforms.uSlotCenter.value.set(0.5, 1.0 - slotCenterYNorm);
 
+    // Pin the top rope anchor directly to the lower clamping jaw of .folio-clip in exact 3D world space!
+    const clipEl = document.querySelector('.folio-clip');
+    let topNormY = 38 / h;
+    if (clipEl) {
+      const clipRect = clipEl.getBoundingClientRect();
+      if (clipRect.height > 10) {
+        topNormY = clamp((clipRect.bottom - sRect.top - 4) / h, 0.015, 0.14);
+      }
+    }
+    screenNormToWorldZ0(0.5, topNormY, ropeTopAnchor);
+    stageRoot.updateMatrixWorld(true);
+    plaqueGroup.updateMatrixWorld(true);
+    bailAnchor.getWorldPosition(ropeBotAnchor);
+    resetRopeStraight();
+    updateRopeGeometry();
+
     if (reduceMotion) renderer.render(scene, camera);
   };
 
@@ -1596,6 +1997,17 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
     state.trx = BASE_RX * 0.4 + sy * 0.22;
     state.tpx = sx;
     state.tpy = -sy;
+
+    // Project cursor into z=0 world plane to physically brush/pluck the hanging braided cord!
+    const nx01 = clamp((event.clientX - sRect.left) / sRect.width, 0, 1);
+    const ny01 = clamp((event.clientY - sRect.top) / sRect.height, 0, 1);
+    prevPointerWorld.copy(pointerWorld);
+    screenNormToWorldZ0(nx01, ny01, pointerWorld);
+    if (pointerWorldValid) {
+      pointerBrushVx = clamp(pointerWorld.x - prevPointerWorld.x, -0.38, 0.38);
+      pointerBrushVy = clamp(pointerWorld.y - prevPointerWorld.y, -0.38, 0.38);
+    }
+    pointerWorldValid = true;
 
     const overInteractiveDom = Boolean(event.target?.closest?.('a, button'));
     const overMail = !overInteractiveDom && hitTestEmail(event.clientX, event.clientY);
@@ -1644,10 +2056,22 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
     state.try = BASE_RY;
     state.tpx = 0;
     state.tpy = 0;
+    pointerWorldValid = false;
+    pointerBrushVx = 0;
+    pointerBrushVy = 0;
     if (emailHovered) {
       emailHovered = false;
       repaintFace(true);
     }
+  };
+
+  const onWindowScroll = () => {
+    const sy = window.scrollY || 0;
+    const dy = sy - lastScrollY;
+    lastScrollY = sy;
+    if (!visible || reduceMotion) return;
+    scrollImpulseX = clamp(scrollImpulseX + dy * 0.045, -18, 18);
+    scrollImpulseZ = clamp(scrollImpulseZ - Math.abs(dy) * 0.022, -9, 9);
   };
 
   section.addEventListener('pointermove', onSectionPointerMove, { passive: true });
@@ -1655,12 +2079,16 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
   canvas.addEventListener('pointerdown', onCanvasPointerDown);
   window.addEventListener('pointerup', onCanvasPointerUp);
   window.addEventListener('resize', resize, { passive: true });
+  window.addEventListener('scroll', onWindowScroll, { passive: true });
 
+  let lastFrameMs = performance.now();
   const tick = (now) => {
     if (!visible) {
       rafId = 0;
       return;
     }
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameMs) / 1000));
+    lastFrameMs = now;
     const t = now * 0.001;
 
     // Heavyweight inertial spring-damped solid-titanium physics
@@ -1675,9 +2103,14 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
     const floatY = Math.sin(t * 0.92) * 0.042;
     const idleX = Math.sin(t * 0.55) * 0.022;
     const idleY = Math.cos(t * 0.44) * 0.036;
+    const pendulumX = Math.sin(t * 0.72) * 0.036 + state.ry * 0.14;
+    const pendulumRz = -pendulumX * 0.065;
 
-    plaqueGroup.position.set(0, floatY, state.pressZ);
-    plaqueGroup.rotation.set(state.rx + idleX, state.ry + state.flipY + idleY, 0);
+    plaqueGroup.position.set(pendulumX, floatY, state.pressZ);
+    plaqueGroup.rotation.set(state.rx + idleX, state.ry + state.flipY + idleY, pendulumRz);
+
+    // Step 18-node Verlet braided cord physics attached from .folio-clip jaw -> plaque titanium bail!
+    stepRopePhysics(dt, t);
 
     // Sync contact shadow softly with ingot tilt, flip thickness & hovering float
     const faceSin = Math.abs(Math.cos(state.ry + state.flipY));
