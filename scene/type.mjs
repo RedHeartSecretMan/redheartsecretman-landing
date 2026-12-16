@@ -32,15 +32,23 @@ function paintStack(canvas, lines, { align = 'left', pad = 0, glow = 0, glowColo
     ? pad + lines[0].size * 0.85
     : (canvas.height - total) / 2 + lines[0].size * 0.78;
   let widest = 0;
+  const boxes = [];
 
   for (const [index, line] of lines.entries()) {
     context.font = font(line);
     context.letterSpacing = `${line.tracking ?? 0}px`;
-    const width = context.measureText(line.text).width;
+    const metrics = context.measureText(line.text);
+    const width = metrics.width;
     widest = Math.max(widest, width);
     const x = align === 'center' ? (canvas.width - width) / 2 : pad;
     if (index > 0) y += steps[index];
     else y += line.gap ?? 0;
+    boxes.push({
+      x,
+      right: x + width,
+      top: y - (metrics.actualBoundingBoxAscent || line.size * 0.82),
+      bottom: y + (metrics.actualBoundingBoxDescent || line.size * 0.22),
+    });
 
     // Pass 1: subtle tight warm phosphor halo behind the glyph
     const lineGlow = line.glow ?? glow;
@@ -62,7 +70,7 @@ function paintStack(canvas, lines, { align = 'left', pad = 0, glow = 0, glowColo
     context.restore();
   }
   context.letterSpacing = '0px';
-  return { width: widest, height: total };
+  return { width: widest, height: total, boxes };
 }
 
 // Shrinks every line proportionally until the widest one fits `maxWidth`.

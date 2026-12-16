@@ -31,23 +31,68 @@ function cinemaFinish(context, { vignette = 0.44 } = {}) {
   context.fillRect(0, 0, width, height);
 }
 
-// Strict two-column left kicker helper: guarantees a clean >= 52px gutter before
-// right-column telemetry headings in BOTH English and Chinese across all 10 cards!
-function drawLeftKicker(context, project, color, { y = 118, maxWidth = 416 } = {}) {
-  const label = `REEL ${project.number} / ${project.type.toUpperCase()}`;
-  context.fillStyle = color;
-  const presets = [
-    [19, 3.2],
-    [17, 2.2],
-    [15.5, 1.4],
-  ];
-  for (const [size, spacing] of presets) {
-    context.font = `500 ${size}px ${SANS}`;
-    context.letterSpacing = `${spacing}px`;
-    if (context.measureText(label).width <= maxWidth) break;
+// Shared editorial left column: identical title baselines, divider and 4-row
+// specification grid across all ten reels so every frame has the same optical scale.
+const EDITORIAL_X = 72;
+const SPEC_VALUE_X = 206;
+const EDITORIAL_MAX_WIDTH = 432;
+
+function fitCanvasText(context, text, { style = 'normal', weight = 500, size = 84, family = SERIF, tracking = '0px' }, maxWidth) {
+  let next = size;
+  for (let pass = 0; pass < 8; pass += 1) {
+    context.font = `${style} ${weight} ${next}px ${family}`;
+    context.letterSpacing = tracking;
+    const width = context.measureText(text).width;
+    if (width <= maxWidth) break;
+    next *= maxWidth / width;
   }
-  context.fillText(label, 72, y, maxWidth);
-  context.letterSpacing = '0px';
+  return { size: next };
+}
+
+function drawEditorialColumn(context, {
+  titleLines,
+  accentIndex = 1,
+  titleColor,
+  accentColor,
+  labelColor,
+  valueColor,
+  dividerColor,
+  specs,
+}) {
+  const multiLine = titleLines.length >= 3;
+  let fontSize = multiLine ? 68 : 84;
+  const lineHeight = multiLine ? 72 : 86;
+  const firstBaseline = multiLine ? 216 : 246;
+  for (let pass = 0; pass < 6; pass += 1) {
+    let widest = 0;
+    titleLines.forEach((line, idx) => {
+      context.font = `${idx === accentIndex ? 'italic 500' : '500'} ${fontSize}px ${SERIF}`;
+      context.letterSpacing = '0px';
+      widest = Math.max(widest, context.measureText(line).width);
+    });
+    if (widest <= EDITORIAL_MAX_WIDTH) break;
+    fontSize *= EDITORIAL_MAX_WIDTH / widest;
+  }
+  context.textAlign = 'left';
+  titleLines.forEach((line, idx) => {
+    context.fillStyle = idx === accentIndex ? accentColor : titleColor;
+    context.font = `${idx === accentIndex ? 'italic 500' : '500'} ${fontSize}px ${SERIF}`;
+    context.letterSpacing = '0px';
+    context.fillText(line, EDITORIAL_X - 4, firstBaseline + idx * lineHeight);
+  });
+  context.fillStyle = dividerColor;
+  context.fillRect(EDITORIAL_X, 384, 120, 2);
+  specs.forEach(([key, value], idx) => {
+    const baseline = 448 + idx * 56;
+    context.fillStyle = labelColor;
+    context.font = `400 25px ${MONO}`;
+    context.letterSpacing = '0px';
+    context.fillText(key, EDITORIAL_X, baseline);
+    const fitted = fitCanvasText(context, value, { weight: 400, size: 25, family: SERIF }, 316);
+    context.fillStyle = valueColor;
+    context.font = `400 ${fitted.size}px ${SERIF}`;
+    context.fillText(value, SPEC_VALUE_X, baseline);
+  });
 }
 
 // Precision milled dark-glass panel with subtle hairline top specular catchlight
@@ -111,17 +156,13 @@ function drawInference(context, project, t) {
   context.fillRect(0, 0, width, height);
 
   // Smoothly travelling Gaussian attention heatwave across Paged KV-Cache blocks
-  const gridX = 560;
-  const gridY = 128;
+  const gridX = 540;
+  const gridY = 108;
   const cols = 10;
   const rows = 6;
-  const cellW = 54;
-  const cellH = 54;
-  const gap = 10;
-
-  context.fillStyle = 'rgba(255, 208, 180, 0.58)';
-  context.font = `400 24px ${MONO}`;
-  context.fillText('PAGED KV-CACHE // BLOCK TABLE [CUDA SM89+]', gridX, gridY - 22);
+  const cellW = 58;
+  const cellH = 58;
+  const gap = 9;
 
   const sweepCol = (t * 2.1) % (cols + 3) - 1.5;
   const sweepRow = 2.0 + Math.sin(t * 0.9) * 1.6;
@@ -183,9 +224,11 @@ function drawInference(context, project, t) {
   }
 
   // Silky continuous token stream bar wave + luminous copper throughput ribbon
-  const waveY = 560;
+  const waveY = 532;
   const waveW = cols * (cellW + gap) - gap;
-  glassPanel(context, gridX, waveY, waveW, 148, 12, {
+  const waveH = 172;
+  const waveBase = waveY + waveH - 24;
+  glassPanel(context, gridX, waveY, waveW, waveH, 12, {
     fill: 'rgba(10, 7, 7, 0.84)',
     border: 'rgba(240, 152, 102, 0.24)',
     specular: 'rgba(255, 214, 180, 0.32)',
@@ -202,7 +245,7 @@ function drawInference(context, project, t) {
     const phase = i * 0.28 - t * 2.8;
     const h = 16 + (Math.sin(phase) * 0.5 + 0.5) * 42 + (Math.cos(phase * 1.7 + 0.8) * 0.5 + 0.5) * 20;
     const bx = gridX + 22 + i * barStep;
-    const by = waveY + 126 - h;
+    const by = waveBase - h;
     ribbonPts.push([bx + barStep * 0.31, by - 4]);
     const glowAmt = Math.pow(i / (barCount - 1), 2.0);
     context.fillStyle = `rgba(${Math.round(232 + glowAmt * 22)}, ${Math.round(118 + glowAmt * 64)}, ${Math.round(72 + glowAmt * 52)}, ${(0.42 + glowAmt * 0.48).toFixed(3)})`;
@@ -215,32 +258,20 @@ function drawInference(context, project, t) {
   context.stroke();
 
   // Left editorial column
-  drawLeftKicker(context, project, 'rgba(244, 166, 120, 0.78)');
-
-  context.fillStyle = '#f2e5d8';
-  context.font = `500 92px ${SERIF}`;
-  context.fillText('vllm-', 68, 250);
-  context.fillStyle = '#f4a97c';
-  context.font = `italic 500 92px ${SERIF}`;
-  context.fillText('oxide', 68, 340);
-
-  context.fillStyle = 'rgba(242, 169, 126, 0.45)';
-  context.fillRect(72, 386, 120, 2);
-
-  const specs = [
-    ['ENGINE', 'Rust + Candle'],
-    ['MODEL', 'Qwen3-0.6B (BF16)'],
-    ['MEMORY', 'Paged KV + Prefix'],
-    ['BATCH', 'Chunked Prefill · CoW'],
-  ];
-  specs.forEach(([k, v], i) => {
-    const sy = 452 + i * 54;
-    context.fillStyle = 'rgba(255, 214, 190, 0.5)';
-    context.font = `400 26px ${MONO}`;
-    context.fillText(k, 72, sy);
-    context.fillStyle = '#f0e2d6';
-    context.font = `400 26px ${SERIF}`;
-    context.fillText(v, 224, sy);
+  drawEditorialColumn(context, {
+    titleLines: ['vllm-', 'oxide'],
+    accentIndex: 1,
+    titleColor: '#f2e5d8',
+    accentColor: '#f4a97c',
+    labelColor: 'rgba(255, 214, 190, 0.5)',
+    valueColor: '#f0e2d6',
+    dividerColor: 'rgba(242, 169, 126, 0.45)',
+    specs: [
+      ['ENGINE', 'Rust + Candle'],
+      ['MODEL', 'Qwen3-0.6B'],
+      ['MEMORY', 'Paged KV + Prefix'],
+      ['BATCH', 'Chunked Prefill · CoW'],
+    ],
   });
 
   cinemaFinish(context, { vignette: 0.46, border: 'rgba(255, 185, 145, 0.14)' });
@@ -268,14 +299,14 @@ function drawGraph(context, project, t) {
   context.fillRect(0, 0, width, height);
 
   const nodes = [
-    { x: 520, y: 230, id: 'T01', label: 'SPEC', state: 'done' },
-    { x: 520, y: 520, id: 'T02', label: 'SCHEMA', state: 'done' },
-    { x: 755, y: 180, id: 'T03', label: 'CORE', state: 'done' },
-    { x: 755, y: 390, id: 'T04', label: 'AGENT', state: 'run' },
-    { x: 755, y: 600, id: 'T05', label: 'TESTS', state: 'done' },
-    { x: 995, y: 290, id: 'T06', label: 'VERIFY', state: 'run' },
-    { x: 995, y: 525, id: 'T07', label: 'REVIEW', state: 'wait' },
-    { x: 1170, y: 405, id: 'MAIN', label: 'MERGE', state: 'wait' },
+    { x: 600, y: 210, id: 'T01', label: 'SPEC', state: 'done' },
+    { x: 600, y: 500, id: 'T02', label: 'SCHEMA', state: 'done' },
+    { x: 790, y: 170, id: 'T03', label: 'CORE', state: 'done' },
+    { x: 790, y: 380, id: 'T04', label: 'AGENT', state: 'run' },
+    { x: 790, y: 580, id: 'T05', label: 'TESTS', state: 'done' },
+    { x: 980, y: 285, id: 'T06', label: 'VERIFY', state: 'run' },
+    { x: 980, y: 510, id: 'T07', label: 'REVIEW', state: 'wait' },
+    { x: 1140, y: 395, id: 'MAIN', label: 'MERGE', state: 'wait' },
   ];
   const edges = [
     [0, 2], [0, 3], [1, 3], [1, 4], [2, 5], [3, 5], [3, 6], [4, 6], [5, 7], [6, 7],
@@ -372,9 +403,9 @@ function drawGraph(context, project, t) {
   context.textAlign = 'left';
 
   // Sleek bottom Run Receipt CAS lifecycle spine grounding the topological graph
-  const spineX = 480;
-  const spineY = 696;
-  const spineW = 736;
+  const spineX = 560;
+  const spineY = 664;
+  const spineW = 636;
   const stages = ['verify.py', 'publish.py', 'commit.py', 'promote.py'];
   context.strokeStyle = 'rgba(111, 224, 186, 0.18)';
   context.lineWidth = 1.5;
@@ -407,31 +438,20 @@ function drawGraph(context, project, t) {
   });
   context.textAlign = 'left';
 
-  drawLeftKicker(context, project, 'rgba(118, 230, 192, 0.76)');
-
-  context.fillStyle = '#e4f7ef';
-  context.font = `500 88px ${SERIF}`;
-  context.fillText('dag-', 68, 248);
-  context.fillStyle = '#6fe0ba';
-  context.font = `italic 500 88px ${SERIF}`;
-  context.fillText('skill', 68, 336);
-
-  context.fillStyle = 'rgba(111, 224, 186, 0.45)';
-  context.fillRect(72, 382, 120, 2);
-
-  const specs = [
-    ['GRAPH', 'Approved Ticket DAG'],
-    ['DISPATCH', 'Isolated Execution'],
-    ['GATE', 'Run Receipt · Git CAS'],
-  ];
-  specs.forEach(([k, v], i) => {
-    const sy = 448 + i * 56;
-    context.fillStyle = 'rgba(176, 236, 216, 0.5)';
-    context.font = `400 26px ${MONO}`;
-    context.fillText(k, 72, sy);
-    context.fillStyle = '#dff5ec';
-    context.font = `400 26px ${SERIF}`;
-    context.fillText(v, 206, sy);
+  drawEditorialColumn(context, {
+    titleLines: ['dag-', 'skill'],
+    accentIndex: 1,
+    titleColor: '#e4f7ef',
+    accentColor: '#6fe0ba',
+    labelColor: 'rgba(176, 236, 216, 0.5)',
+    valueColor: '#dff5ec',
+    dividerColor: 'rgba(111, 224, 186, 0.45)',
+    specs: [
+      ['GRAPH', 'Approved Ticket DAG'],
+      ['DISPATCH', 'Isolated Execution'],
+      ['GATE', 'Run Receipt · Git CAS'],
+      ['REWORK', 'Bounded by Evidence'],
+    ],
   });
 
   cinemaFinish(context, { vignette: 0.46, border: 'rgba(110, 232, 190, 0.14)' });
@@ -459,62 +479,38 @@ function drawResearch(context, project, t) {
   context.fillStyle = glow;
   context.fillRect(0, 0, width, height);
 
-  // Left editorial typography column (unified rhythm with vllm-oxide & dag-skill)
-  drawLeftKicker(context, project, 'rgba(242, 134, 118, 0.78)', { maxWidth: 396 });
-
-  context.fillStyle = '#f5ebe0';
-  context.font = `500 72px ${SERIF}`;
-  context.fillText('a-share', 68, 224);
-  context.fillStyle = '#f07462';
-  context.font = `italic 500 72px ${SERIF}`;
-  context.fillText('research', 68, 298);
-  context.fillStyle = '#f5ebe0';
-  context.font = `500 72px ${SERIF}`;
-  context.fillText('skill', 68, 372);
-
-  context.fillStyle = 'rgba(240, 116, 98, 0.45)';
-  context.fillRect(72, 412, 120, 2);
-
-  const specs = [
-    ['IDENTITY', 'SSE / SZSE Code'],
-    ['AS-OF', 'Fixed Timestamp'],
-    ['SOURCES', 'Audited Primary'],
-    ['LEDGER', 'Reproducible CLI'],
-  ];
-  specs.forEach(([k, v], i) => {
-    const sy = 472 + i * 54;
-    context.fillStyle = 'rgba(245, 198, 178, 0.5)';
-    context.font = `400 26px ${MONO}`;
-    context.fillText(k, 72, sy);
-    context.fillStyle = '#f4e6da';
-    context.font = `400 25px ${SERIF}`;
-    context.fillText(v, 214, sy);
+  // Left editorial typography column (unified rhythm with all other reels)
+  drawEditorialColumn(context, {
+    titleLines: ['a-share', 'research', 'skill'],
+    accentIndex: 1,
+    titleColor: '#f5ebe0',
+    accentColor: '#f07462',
+    labelColor: 'rgba(245, 198, 178, 0.5)',
+    valueColor: '#f4e6da',
+    dividerColor: 'rgba(240, 116, 98, 0.45)',
+    specs: [
+      ['IDENTITY', 'SSE / SZSE Code'],
+      ['AS-OF', 'Fixed Timestamp'],
+      ['SOURCES', 'Audited Primary'],
+      ['LEDGER', 'Reproducible CLI'],
+    ],
   });
 
   // Right dark-glass institutional quant chart panel with top specular bevel
-  const cx = 500;
-  const cy = 122;
-  const cw = 716;
-  const ch = 576;
+  const cx = 540;
+  const cy = 108;
+  const cw = 668;
+  const ch = 596;
   glassPanel(context, cx, cy, cw, ch, 14, {
     fill: 'rgba(9, 7, 10, 0.80)',
     border: 'rgba(242, 162, 128, 0.24)',
     specular: 'rgba(255, 212, 182, 0.30)',
   });
 
-  // Chart header metadata
-  context.fillStyle = 'rgba(242, 206, 168, 0.62)';
-  context.font = `400 22px ${MONO}`;
-  context.fillText('OBSERVATION TRACE // PROVENANCE LOCKED', cx + 28, cy + 40);
-  context.textAlign = 'right';
-  context.fillStyle = 'rgba(240, 120, 102, 0.72)';
-  context.fillText('DETERMINISTIC CLI · AS-OF VERIFIED', cx + cw - 28, cy + 40);
-  context.textAlign = 'left';
-
   // Horizontal price reference lines
   context.strokeStyle = 'rgba(245, 214, 184, 0.075)';
   context.lineWidth = 1;
-  for (let gy = cy + 92; gy < cy + ch - 110; gy += 76) {
+  for (let gy = cy + 44; gy < cy + ch - 110; gy += 76) {
     context.beginPath(); context.moveTo(cx + 26, gy); context.lineTo(cx + cw - 26, gy); context.stroke();
   }
 
@@ -644,57 +640,65 @@ function drawSubtitles(context, project, t) {
   context.fillStyle = bg;
   context.fillRect(0, 0, width, height);
 
-  // Smoothly breathing horizontal anamorphic indigo-violet lens streak
-  const flareShift = Math.sin(t * 0.7) * 0.06;
-  const flare = context.createLinearGradient(0, height * (0.32 + flareShift), width, height * (0.42 + flareShift));
+  // Soft breathing violet ambient + anamorphic lens streak
+  const glow = context.createRadialGradient(width * 0.72, height * 0.46, 20, width * 0.72, height * 0.46, width * 0.52);
+  glow.addColorStop(0, `rgba(126, 112, 255, ${(0.22 + 0.05 * Math.sin(t * 0.9)).toFixed(3)})`);
+  glow.addColorStop(0.55, 'rgba(96, 78, 196, 0.09)');
+  glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  context.fillStyle = glow;
+  context.fillRect(0, 0, width, height);
+
+  // Unified right-column glass player panel (same bounds as every other reel)
+  const panelX = 540;
+  const panelY = 104;
+  const panelW = 668;
+  const panelH = 600;
+  glassPanel(context, panelX, panelY, panelW, panelH, 14, {
+    fill: 'rgba(8, 7, 24, 0.82)',
+    border: 'rgba(165, 155, 255, 0.26)',
+    specular: 'rgba(214, 206, 255, 0.34)',
+  });
+
+  // Subtle anamorphic indigo-violet lens streak inside the frame
+  const flareShift = Math.sin(t * 0.7) * 0.04;
+  const flare = context.createLinearGradient(panelX + 20, panelY + 120, panelX + panelW - 20, panelY + 190 + flareShift * 120);
   flare.addColorStop(0, 'rgba(130, 118, 245, 0)');
-  flare.addColorStop(0.35, 'rgba(154, 138, 255, 0.24)');
-  flare.addColorStop(0.56, 'rgba(240, 178, 165, 0.16)');
+  flare.addColorStop(0.35, 'rgba(154, 138, 255, 0.18)');
+  flare.addColorStop(0.56, 'rgba(240, 178, 165, 0.10)');
   flare.addColorStop(1, 'rgba(130, 118, 245, 0)');
   context.fillStyle = flare;
-  context.fillRect(0, height * 0.2, width, height * 0.36);
-
-  context.fillStyle = '#06060d';
-  context.fillRect(0, 0, width, 118);
-  context.fillRect(0, height - 132, width, 132);
-
-  context.fillStyle = 'rgba(210, 204, 255, 0.68)';
-  context.font = `500 20px ${SANS}`;
-  context.letterSpacing = '5px';
-  context.fillText(`REEL ${project.number}  /  ${project.type.toUpperCase()}`, 72, 68);
-  context.letterSpacing = '0px';
-
-  const totalSec = Math.floor(t);
-  const min = Math.floor(totalSec / 60) % 60;
-  const sec = totalSec % 60;
-  const frm = Math.floor((t * 24) % 24);
-  context.textAlign = 'right';
-  context.font = `400 28px ${MONO}`;
-  context.fillStyle = '#c8c2ff';
-  context.fillText(`00:${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}:${String(frm).padStart(2, '0')}  ·  POTPLAYER`, width - 72, 70);
-  context.textAlign = 'left';
+  context.fillRect(panelX + 14, panelY + 110, panelW - 28, 120);
 
   // Delicate anamorphic cinema corner crop reticles
-  context.strokeStyle = 'rgba(204, 198, 255, 0.24)';
+  context.strokeStyle = 'rgba(204, 198, 255, 0.20)';
   context.lineWidth = 1.5;
-  const rx1 = 72; const rx2 = width - 72; const ry1 = 144; const ry2 = height - 156;
+  const rx1 = panelX + 24;
+  const rx2 = panelX + panelW - 24;
+  const ry1 = panelY + 24;
+  const ry2 = panelY + panelH - 24;
   [[rx1, ry1, 1, 1], [rx2, ry1, -1, 1], [rx1, ry2, 1, -1], [rx2, ry2, -1, -1]].forEach(([px, py, dx, dy]) => {
     context.beginPath();
-    context.moveTo(px + dx * 20, py); context.lineTo(px, py); context.lineTo(px, py + dy * 20);
+    context.moveTo(px + dx * 18, py);
+    context.lineTo(px, py);
+    context.lineTo(px, py + dy * 18);
     context.stroke();
   });
 
   // Silky 5-strand iridescent acoustic-to-subtitle waves
-  const midY = height * 0.42;
+  const waveLeft = panelX + 40;
+  const waveRight = panelX + panelW - 40;
+  const waveSpan = waveRight - waveLeft;
+  const midY = panelY + 168;
   for (let layer = 0; layer < 5; layer += 1) {
     context.beginPath();
-    for (let x = 72; x <= width - 72; x += 8) {
-      const nx = (x - 72) / (width - 144);
+    for (let x = 0; x <= 96; x += 1) {
+      const nx = x / 96;
       const env = Math.sin(nx * Math.PI);
-      const amp = (18 + layer * 10) * env * (0.86 + 0.16 * Math.sin(t * 1.15 + layer * 0.8));
-      const y = midY + Math.sin(nx * (12 + layer * 1.4) + t * (1.45 + layer * 0.34) + layer * 1.15) * amp;
-      if (x === 72) context.moveTo(x, y);
-      else context.lineTo(x, y);
+      const amp = (17 + layer * 9.5) * env * (0.86 + 0.16 * Math.sin(t * 1.15 + layer * 0.8));
+      const y = midY + Math.sin(nx * (11 + layer * 1.3) + t * (1.45 + layer * 0.34) + layer * 1.15) * amp;
+      const xPos = waveLeft + nx * waveSpan;
+      if (x === 0) context.moveTo(xPos, y);
+      else context.lineTo(xPos, y);
     }
     const palette = [
       'rgba(220, 212, 255, 0.88)',
@@ -708,25 +712,28 @@ function drawSubtitles(context, project, t) {
     context.stroke();
   }
 
-  context.fillStyle = 'rgba(244, 240, 255, 0.94)';
-  context.font = `500 66px ${SERIF}`;
-  context.fillText('any-translate', 72, 212);
-
+  // Live translated subtitle pair centered inside the player panel
+  const cx = panelX + panelW * 0.5;
   context.textAlign = 'center';
-  const cx = width * 0.5;
-  context.font = `400 36px ${SERIF}`;
-  context.fillStyle = 'rgba(248, 246, 255, 0.92)';
-  context.fillText('“Every frame translated in real time through any LLM.”', cx, 558);
-
-  context.font = `500 34px ${SANS}`;
+  const lineEn = '“Every frame translated in real time through any LLM.”';
+  const lineZh = '「每一帧对白，经由大语言模型实时转译。」';
+  const enSize = fitCanvasText(context, lineEn, { weight: 400, size: 30, family: SERIF }, panelW - 84).size;
+  context.fillStyle = 'rgba(248, 246, 255, 0.94)';
+  context.font = `400 ${enSize}px ${SERIF}`;
+  context.fillText(lineEn, cx, panelY + 338);
+  const zhSize = fitCanvasText(context, lineZh, { weight: 500, size: 28, family: SANS }, panelW - 96).size;
   context.fillStyle = '#f2d394';
-  context.fillText('「每一帧对白，经由大语言模型实时转译。」', cx, 616);
+  context.font = `500 ${zhSize}px ${SANS}`;
+  context.fillText(lineZh, cx, panelY + 394);
   context.textAlign = 'left';
 
-  const barX = 72;
-  const barW = width - 144;
-  const barY = height - 86;
-  context.fillStyle = 'rgba(255, 255, 255, 0.16)';
+  // Hairline divider + live playback progress rail
+  context.fillStyle = 'rgba(220, 212, 255, 0.12)';
+  context.fillRect(panelX + 40, panelY + 448, panelW - 80, 1.5);
+  const barX = panelX + 40;
+  const barW = panelW - 80;
+  const barY = panelY + 512;
+  context.fillStyle = 'rgba(255, 255, 255, 0.14)';
   context.fillRect(barX, barY, barW, 4);
   const progress = 0.2 + ((t * 0.028) % 0.62);
   context.fillStyle = '#b4a8ff';
@@ -737,11 +744,23 @@ function drawSubtitles(context, project, t) {
   context.fillStyle = '#fff9f2';
   context.fill();
 
-  context.fillStyle = 'rgba(210, 204, 255, 0.64)';
-  context.font = `400 24px ${MONO}`;
-  context.fillText('SINGLE .AS FILE  ·  5 PROTOCOLS  ·  17 PRESETS  ·  82 LANGS', 72, height - 36);
+  drawEditorialColumn(context, {
+    titleLines: ['any-', 'translate'],
+    accentIndex: 1,
+    titleColor: '#f4f0ff',
+    accentColor: '#c8bcff',
+    labelColor: 'rgba(204, 198, 255, 0.5)',
+    valueColor: '#ece8ff',
+    dividerColor: 'rgba(165, 155, 255, 0.45)',
+    specs: [
+      ['FORMAT', 'Single .as File'],
+      ['ENGINE', 'Any LLM / JSON API'],
+      ['PRESETS', '5 Protocols · 17 Presets'],
+      ['LANG', '82 Languages'],
+    ],
+  });
 
-  cinemaFinish(context, { vignette: 0.44, border: 'rgba(165, 155, 255, 0.16)' });
+  cinemaFinish(context, { vignette: 0.44 });
 }
 
 // ---------------------------------------------------------------------------
@@ -768,11 +787,8 @@ function drawClusterServing(context, project, t) {
 
   // Right panel: 8x A100 SXM4 80GB NVLink Mesh (2 rows x 4 GPUs)
   const panelX = 540;
-  const panelY = 128;
+  const panelY = 104;
   const panelW = 668;
-  context.fillStyle = 'rgba(156, 214, 255, 0.62)';
-  context.font = `400 24px ${MONO}`;
-  context.fillText('8x A100 SXM4 80GB // TP4·DP2·EP8 NVSWITCH', panelX, panelY - 22);
 
   const gW = 146;
   const gH = 152;
@@ -860,8 +876,8 @@ function drawClusterServing(context, project, t) {
   });
 
   // Bottom guarded serving console strip with specular glass bevel & luminous area wave
-  const conY = 548;
-  glassPanel(context, panelX, conY, panelW, 152, 12, {
+  const conY = 530;
+  glassPanel(context, panelX, conY, panelW, 174, 12, {
     fill: 'rgba(6, 10, 18, 0.86)',
     border: 'rgba(104, 192, 255, 0.26)',
     specular: 'rgba(170, 224, 255, 0.34)',
@@ -899,32 +915,20 @@ function drawClusterServing(context, project, t) {
   glowOrb(context, wavePts[rideIdx][0], wavePts[rideIdx][1], 16, 'rgba(232, 248, 255, 0.96)', 'rgba(98, 198, 255, 0.5)');
 
   // Left editorial column
-  drawLeftKicker(context, project, 'rgba(128, 206, 255, 0.8)');
-
-  context.fillStyle = '#eaf4ff';
-  context.font = `500 72px ${SERIF}`;
-  context.fillText('vllm-dsf-', 68, 240);
-  context.fillStyle = '#74c4ff';
-  context.font = `italic 500 72px ${SERIF}`;
-  context.fillText('rearguard', 68, 320);
-
-  context.fillStyle = 'rgba(116, 196, 255, 0.45)';
-  context.fillRect(72, 368, 120, 2);
-
-  const specs = [
-    ['CLUSTER', '8× A100 SXM4 80G'],
-    ['CONTEXT', '1M Tokens · Sparse MLA'],
-    ['PARALLEL', 'TP4 · DP2 · EP8'],
-    ['GUARD', 'SHA-256 Pinned Launch'],
-  ];
-  specs.forEach(([k, v], i) => {
-    const sy = 434 + i * 56;
-    context.fillStyle = 'rgba(166, 214, 255, 0.52)';
-    context.font = `400 26px ${MONO}`;
-    context.fillText(k, 72, sy);
-    context.fillStyle = '#e5f2ff';
-    context.font = `400 25px ${SERIF}`;
-    context.fillText(v, 198, sy);
+  drawEditorialColumn(context, {
+    titleLines: ['vllm-dsf-', 'rearguard'],
+    accentIndex: 1,
+    titleColor: '#eaf4ff',
+    accentColor: '#74c4ff',
+    labelColor: 'rgba(166, 214, 255, 0.52)',
+    valueColor: '#e5f2ff',
+    dividerColor: 'rgba(116, 196, 255, 0.45)',
+    specs: [
+      ['CLUSTER', '8× A100 SXM4 80G'],
+      ['CONTEXT', '1M Tokens · Sparse MLA'],
+      ['PARALLEL', 'TP4 · DP2 · EP8'],
+      ['GUARD', 'SHA-256 Pinned Launch'],
+    ],
   });
 
   cinemaFinish(context, { vignette: 0.44, border: 'rgba(116, 196, 255, 0.16)' });
@@ -955,11 +959,8 @@ function drawPlugins(context, project, t) {
   // docked via glowing gold PCB fingers onto the DeepSeek Harness Core Backplane!
   // Zero walls of text — pure Leica / Teenage-Engineering tactile instrument art!
   const rackX = 540;
-  const rackY = 124;
+  const rackY = 104;
   const rackW = 668;
-  context.fillStyle = 'rgba(246, 214, 146, 0.68)';
-  context.font = `400 24px ${MONO}`;
-  context.fillText('DEEPSEEK HARNESS // MODULAR BUNDLE BAY', rackX, rackY - 20);
 
   const focusMix = Math.sin(t * 0.85) * 0.5 + 0.5;
   const f1 = 1 - focusMix;
@@ -1205,8 +1206,8 @@ function drawPlugins(context, project, t) {
   }
 
   // --- Sculptural Bottom DSH Core Docking Backplane Spine ----------------
-  const dockY = 588;
-  const dockH = 110;
+  const dockY = 556;
+  const dockH = 148;
   glassPanel(context, rackX, dockY, rackW, dockH, 14, {
     fill: 'rgba(13, 10, 7, 0.90)',
     border: 'rgba(240, 198, 108, 0.30)',
@@ -1255,32 +1256,20 @@ function drawPlugins(context, project, t) {
   context.textAlign = 'left';
 
   // Left editorial column
-  drawLeftKicker(context, project, 'rgba(242, 202, 116, 0.82)');
-
-  context.fillStyle = '#fbf3e4';
-  context.font = `500 84px ${SERIF}`;
-  context.fillText('dsh-', 68, 246);
-  context.fillStyle = '#ecc066';
-  context.font = `italic 500 84px ${SERIF}`;
-  context.fillText('plugins', 68, 332);
-
-  context.fillStyle = 'rgba(236, 192, 102, 0.45)';
-  context.fillRect(72, 378, 120, 2);
-
-  const specs = [
-    ['FORMAT', 'Self-Contained Bundles'],
-    ['PATCH', 'dsh.bundle.patch'],
-    ['INSTALL', 'plugin_manager CLI'],
-    ['RELEASE', 'Per-Plugin Tags'],
-  ];
-  specs.forEach(([k, v], i) => {
-    const sy = 442 + i * 56;
-    context.fillStyle = 'rgba(242, 214, 154, 0.52)';
-    context.font = `400 26px ${MONO}`;
-    context.fillText(k, 72, sy);
-    context.fillStyle = '#f8eedc';
-    context.font = `400 25px ${SERIF}`;
-    context.fillText(v, 206, sy);
+  drawEditorialColumn(context, {
+    titleLines: ['dsh-', 'plugins'],
+    accentIndex: 1,
+    titleColor: '#fbf3e4',
+    accentColor: '#ecc066',
+    labelColor: 'rgba(242, 214, 154, 0.52)',
+    valueColor: '#f8eedc',
+    dividerColor: 'rgba(236, 192, 102, 0.45)',
+    specs: [
+      ['FORMAT', 'Self-Contained Bundles'],
+      ['PATCH', 'dsh.bundle.patch'],
+      ['INSTALL', 'plugin_manager CLI'],
+      ['RELEASE', 'Per-Plugin Tags'],
+    ],
   });
 
   cinemaFinish(context, { vignette: 0.44, border: 'rgba(238, 196, 106, 0.16)' });
@@ -1309,15 +1298,12 @@ function drawSpeckleOptics(context, project, t) {
 
   // Right optical reconstruction pipeline: Speckle Field -> SpT-UNet Attention -> Reconstructed Target
   const stageX = 540;
-  const stageY = 128;
+  const stageY = 104;
   const stageW = 668;
-  context.fillStyle = 'rgba(132, 238, 230, 0.68)';
-  context.font = `400 24px ${MONO}`;
-  context.fillText('SCATTERING SPECKLE  ->  SpT-UNET  ->  NON-LOCAL RECOVERY', stageX, stageY - 22);
 
   // Box 1: High-resolution 22x22 coherent laser speckle interference field inside optical aperture
   const b1x = stageX;
-  const b1y = stageY + 14;
+  const b1y = stageY + 10;
   const boxS = 228;
   glassPanel(context, b1x, b1y, boxS, boxS, 12, {
     fill: 'rgba(5, 14, 18, 0.94)',
@@ -1413,8 +1399,8 @@ function drawSpeckleOptics(context, project, t) {
   context.fillText('RECONSTRUCTED TARGET', b3x + 22, b1y + boxS + 26);
 
   // Bottom Optical Correlation Telemetry Strip
-  const metY = 444;
-  roundRect(context, stageX, metY, stageW, 252, 12);
+  const metY = 438;
+  roundRect(context, stageX, metY, stageW, 266, 12);
   context.fillStyle = 'rgba(5, 13, 17, 0.84)';
   context.fill();
   context.strokeStyle = 'rgba(84, 228, 218, 0.24)';
@@ -1477,32 +1463,20 @@ function drawSpeckleOptics(context, project, t) {
   context.fillText('LOCAL CNN BASELINE', plotX + plotW - 220, metY + 188);
 
   // Left editorial column
-  drawLeftKicker(context, project, 'rgba(98, 236, 226, 0.82)');
-
-  context.fillStyle = '#e6faf8';
-  context.font = `500 72px ${SERIF}`;
-  context.fillText('Speckle-', 68, 240);
-  context.fillStyle = '#5eece0';
-  context.font = `italic 500 68px ${SERIF}`;
-  context.fillText('Transformer', 68, 316);
-
-  context.fillStyle = 'rgba(94, 236, 224, 0.48)';
-  context.fillRect(72, 362, 120, 2);
-
-  const specs = [
-    ['JOURNAL', 'Opto-Electronic Adv.'],
-    ['YEAR', '2023 · Vol. 6 (2)'],
-    ['MODEL', 'SpT-UNet Architecture'],
-    ['AUTHORS', 'Y. Wang, H. Wang, M. Gu'],
-  ];
-  specs.forEach(([k, v], i) => {
-    const sy = 428 + i * 56;
-    context.fillStyle = 'rgba(154, 236, 228, 0.52)';
-    context.font = `400 25px ${MONO}`;
-    context.fillText(k, 72, sy);
-    context.fillStyle = '#e2f8f6';
-    context.font = `400 24px ${SERIF}`;
-    context.fillText(v, 198, sy);
+  drawEditorialColumn(context, {
+    titleLines: ['Speckle-', 'Transformer'],
+    accentIndex: 1,
+    titleColor: '#e6faf8',
+    accentColor: '#5eece0',
+    labelColor: 'rgba(154, 236, 228, 0.52)',
+    valueColor: '#e2f8f6',
+    dividerColor: 'rgba(94, 236, 224, 0.48)',
+    specs: [
+      ['JOURNAL', 'Opto-Electronic Adv.'],
+      ['YEAR', '2023 · Vol. 6 (2)'],
+      ['MODEL', 'SpT-UNet Architecture'],
+      ['AUTHORS', 'Y. Wang, H. Wang, M. Gu'],
+    ],
   });
 
   cinemaFinish(context, { vignette: 0.44, border: 'rgba(94, 236, 224, 0.16)' });
@@ -1533,12 +1507,9 @@ function drawAberrationOptics(context, project, t) {
   const compCycle = Math.sin(t * 0.95) * 0.5 + 0.5;
   const residual = 1.0 - compCycle * 0.88;
 
-  const stageX = 544;
-  const stageY = 128;
-  const stageW = 664;
-  context.fillStyle = 'rgba(226, 168, 255, 0.68)';
-  context.font = `400 24px ${MONO}`;
-  context.fillText('DIRECT PHASE RETRIEVAL // ZERNIKE COMPENSATION', stageX, stageY - 22);
+  const stageX = 540;
+  const stageY = 104;
+  const stageW = 668;
 
   // Left Pupil Disc: Distorted Wavefront Interferogram Fringe Field
   const discR = 124;
@@ -1622,8 +1593,8 @@ function drawAberrationOptics(context, project, t) {
   context.textAlign = 'left';
 
   // Bottom Zernike Mode Spectrum (Z4..Z15) damping down cleanly under PRDCNN feedback
-  const zY = 456;
-  roundRect(context, stageX, zY, stageW, 240, 12);
+  const zY = 436;
+  roundRect(context, stageX, zY, stageW, 268, 12);
   context.fillStyle = 'rgba(11, 6, 17, 0.86)';
   context.fill();
   context.strokeStyle = 'rgba(214, 134, 255, 0.26)';
@@ -1659,32 +1630,20 @@ function drawAberrationOptics(context, project, t) {
   });
 
   // Left editorial column
-  drawLeftKicker(context, project, 'rgba(216, 134, 255, 0.82)');
-
-  context.fillStyle = '#f8ecff';
-  context.font = `500 72px ${SERIF}`;
-  context.fillText('Aberration-', 68, 240);
-  context.fillStyle = '#d682ff';
-  context.font = `italic 500 72px ${SERIF}`;
-  context.fillText('PRDCNN', 68, 318);
-
-  context.fillStyle = 'rgba(214, 130, 255, 0.48)';
-  context.fillRect(72, 364, 120, 2);
-
-  const specs = [
-    ['JOURNAL', 'Journal of Microscopy'],
-    ['YEAR', '2022 · Vol. 286 (1)'],
-    ['METHOD', 'Self-Attention PRDCNN'],
-    ['AUTHORS', 'Y. Wang, H. Wang, M. Gu'],
-  ];
-  specs.forEach(([k, v], i) => {
-    const sy = 430 + i * 56;
-    context.fillStyle = 'rgba(222, 174, 255, 0.52)';
-    context.font = `400 25px ${MONO}`;
-    context.fillText(k, 72, sy);
-    context.fillStyle = '#f3e6ff';
-    context.font = `400 24px ${SERIF}`;
-    context.fillText(v, 198, sy);
+  drawEditorialColumn(context, {
+    titleLines: ['Aberration-', 'PRDCNN'],
+    accentIndex: 1,
+    titleColor: '#f8ecff',
+    accentColor: '#d682ff',
+    labelColor: 'rgba(222, 174, 255, 0.52)',
+    valueColor: '#f3e6ff',
+    dividerColor: 'rgba(214, 130, 255, 0.48)',
+    specs: [
+      ['JOURNAL', 'Journal of Microscopy'],
+      ['YEAR', '2022 · Vol. 286 (1)'],
+      ['METHOD', 'Self-Attention PRDCNN'],
+      ['AUTHORS', 'Y. Wang, H. Wang, M. Gu'],
+    ],
   });
 
   cinemaFinish(context, { vignette: 0.44, border: 'rgba(214, 130, 255, 0.16)' });
@@ -1713,11 +1672,8 @@ function drawAgentRecipes(context, project, t) {
 
   // Right panel: Source manifests -> animated braided sync bus -> 4 AI client terminals
   const stageX = 540;
-  const stageY = 128;
+  const stageY = 104;
   const stageW = 668;
-  context.fillStyle = 'rgba(238, 208, 174, 0.68)';
-  context.font = `400 24px ${MONO}`;
-  context.fillText('UNIFIED MANIFEST // MULTI-CLIENT SYMLINK ENGINE', stageX, stageY - 22);
 
   const sources = [
     { name: 'AGENTS.md', sub: 'GLOBAL RULES', sha: 'HEAD · SYNC', y: stageY + 26 },
@@ -1829,8 +1785,8 @@ function drawAgentRecipes(context, project, t) {
   });
 
   // Bottom deterministic SHA-256 verification waveform rail (clean, zero boxed clutter!)
-  const conY = 556;
-  glassPanel(context, stageX, conY, stageW, 144, 12, {
+  const conY = 534;
+  glassPanel(context, stageX, conY, stageW, 170, 12, {
     fill: 'rgba(11, 9, 8, 0.88)',
     border: 'rgba(232, 194, 152, 0.28)',
     specular: 'rgba(252, 224, 192, 0.34)',
@@ -1869,32 +1825,20 @@ function drawAgentRecipes(context, project, t) {
   context.textAlign = 'left';
 
   // Left editorial column
-  drawLeftKicker(context, project, 'rgba(232, 196, 156, 0.82)');
-
-  context.fillStyle = '#f8f0e6';
-  context.font = `500 80px ${SERIF}`;
-  context.fillText('agent-', 68, 246);
-  context.fillStyle = '#e4be92';
-  context.font = `italic 500 80px ${SERIF}`;
-  context.fillText('recipes', 68, 330);
-
-  context.fillStyle = 'rgba(228, 190, 146, 0.45)';
-  context.fillRect(72, 376, 120, 2);
-
-  const specs = [
-    ['RULES', 'Global AGENTS.md'],
-    ['MANIFEST', 'skills.json · mcps.json'],
-    ['CLIENTS', 'Codex · Claude · DSH'],
-    ['SAFETY', 'Pinned SHA + Backup'],
-  ];
-  specs.forEach(([k, v], i) => {
-    const sy = 440 + i * 56;
-    context.fillStyle = 'rgba(234, 204, 172, 0.52)';
-    context.font = `400 25px ${MONO}`;
-    context.fillText(k, 72, sy);
-    context.fillStyle = '#f5ebe0';
-    context.font = `400 24px ${SERIF}`;
-    context.fillText(v, 206, sy);
+  drawEditorialColumn(context, {
+    titleLines: ['agent-', 'recipes'],
+    accentIndex: 1,
+    titleColor: '#f8f0e6',
+    accentColor: '#e4be92',
+    labelColor: 'rgba(234, 204, 172, 0.52)',
+    valueColor: '#f5ebe0',
+    dividerColor: 'rgba(228, 190, 146, 0.45)',
+    specs: [
+      ['RULES', 'Global AGENTS.md'],
+      ['MANIFEST', 'skills.json · mcps.json'],
+      ['CLIENTS', 'Codex · Claude · DSH'],
+      ['SAFETY', 'Pinned SHA + Backup'],
+    ],
   });
 
   cinemaFinish(context, { vignette: 0.44, border: 'rgba(232, 196, 156, 0.16)' });
@@ -1923,11 +1867,8 @@ function drawClashPooling(context, project, t) {
 
   // Right panel: Live Exit-IP Probe -> Verified Regional Pools -> url-test Selection
   const stageX = 540;
-  const stageY = 128;
+  const stageY = 104;
   const stageW = 668;
-  context.fillStyle = 'rgba(126, 240, 204, 0.68)';
-  context.font = `400 24px ${MONO}`;
-  context.fillText('EXIT-IP PROBE PIPELINE // AUTO REGION CLUSTERING', stageX, stageY - 22);
 
   // Left Probe Radar Disc
   const radarR = 92;
@@ -2082,8 +2023,8 @@ function drawClashPooling(context, project, t) {
   });
 
   // Bottom url-test latency telemetry & active failover lock strip
-  const conY = 548;
-  roundRect(context, stageX, conY, stageW, 152, 12);
+  const conY = 536;
+  roundRect(context, stageX, conY, stageW, 168, 12);
   context.fillStyle = 'rgba(5, 13, 14, 0.86)';
   context.fill();
   context.strokeStyle = 'rgba(84, 228, 186, 0.26)';
@@ -2107,32 +2048,20 @@ function drawClashPooling(context, project, t) {
   }
 
   // Left editorial column
-  drawLeftKicker(context, project, 'rgba(92, 236, 192, 0.82)');
-
-  context.fillStyle = '#e6faf5';
-  context.font = `500 80px ${SERIF}`;
-  context.fillText('clash-', 68, 246);
-  context.fillStyle = '#52ebb8';
-  context.font = `italic 500 80px ${SERIF}`;
-  context.fillText('pooling', 68, 330);
-
-  context.fillStyle = 'rgba(82, 235, 184, 0.45)';
-  context.fillRect(72, 376, 120, 2);
-
-  const specs = [
-    ['PIPELINE', 'Probe · Manifest · Pool'],
-    ['FILTER', 'Verified Exit-IP Regions'],
-    ['POLICY', 'AI Pool · Excludes HK'],
-    ['CRON', 'Hourly + 01:00 Full'],
-  ];
-  specs.forEach(([k, v], i) => {
-    const sy = 440 + i * 56;
-    context.fillStyle = 'rgba(146, 234, 208, 0.52)';
-    context.font = `400 25px ${MONO}`;
-    context.fillText(k, 72, sy);
-    context.fillStyle = '#e2f7f1';
-    context.font = `400 24px ${SERIF}`;
-    context.fillText(v, 206, sy);
+  drawEditorialColumn(context, {
+    titleLines: ['clash-', 'pooling'],
+    accentIndex: 1,
+    titleColor: '#e6faf5',
+    accentColor: '#52ebb8',
+    labelColor: 'rgba(146, 234, 208, 0.52)',
+    valueColor: '#e2f7f1',
+    dividerColor: 'rgba(82, 235, 184, 0.45)',
+    specs: [
+      ['PIPELINE', 'Probe · Manifest · Pool'],
+      ['FILTER', 'Verified Exit-IP Regions'],
+      ['POLICY', 'AI Pool · Excludes HK'],
+      ['CRON', 'Hourly + 01:00 Full'],
+    ],
   });
 
   cinemaFinish(context, { vignette: 0.44, border: 'rgba(84, 232, 188, 0.16)' });
