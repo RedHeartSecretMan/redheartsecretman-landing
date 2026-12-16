@@ -76,6 +76,24 @@ test('both languages cover every copy hook used by the page', () => {
   assert.match(script, /landing-language/);
 });
 
+test('default language follows saved choice, IP country and browser fallback', () => {
+  assert.match(script, /localStorage\.getItem\('landing-language'\)/);
+  assert.match(script, /return value === 'en' \|\| value === 'zh' \? value : null;/);
+  assert.match(script, /const ZH_COUNTRY_CODES = new Set\(\['CN', 'HK', 'TW', 'MO'\]\);/);
+  assert.match(script, /https:\/\/api\.country\.is\//);
+  assert.match(script, /const IP_LOOKUP_TIMEOUT_MS = 1200;/);
+  assert.match(script, /controller\.abort\(\), IP_LOOKUP_TIMEOUT_MS/);
+  assert.match(script, /credentials: 'omit'/);
+  assert.match(script, /referrerPolicy: 'no-referrer'/);
+  assert.match(script, /const detectBrowserLanguage = \(\) =>/);
+  assert.match(script, /let language = savedLanguage \|\| detectBrowserLanguage\(\);/);
+  assert.match(script, /let languageLocked = Boolean\(savedLanguage\);/);
+  assert.match(script, /languageLocked = true;\s*applyLanguage\(language === 'zh' \? 'en' : 'zh'\);/);
+  assert.match(script, /if \(!savedLanguage\) \{[\s\S]*?detectLanguageByIp\(\)\.then/);
+  assert.match(script, /if \(detected && !languageLocked && detected !== language\)/);
+  assert.match(script, /applyLanguage\(detected, false\);/);
+});
+
 test('the stage renders the Classic Macintosh workstation with live project reel cycling through vendored Three.js', () => {
   const stage = read('scene/stage.mjs');
   const mac = read('scene/macintosh.mjs');
