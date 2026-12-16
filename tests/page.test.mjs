@@ -146,8 +146,96 @@ test('fonts are self-hosted with their licences', () => {
   assert.match(read('redirect.js'), /LXGW Neo ZhiSong/);
   assert.match(read('redirect.js'), /Sarasa Mono SC/);
   assert.match(read('licenses.html'), /IPA Font License 1.0/);
+  assert.match(read('licenses.html'), /<title>王昊 - 许可<\/title>/);
+  assert.match(read('licenses.html'), /WangHao - Licenses/);
+  assert.match(read('licenses.html'), /<h1>许可<\/h1>/);
+  assert.match(read('licenses.html'), /data-license-lang="en"/);
+  assert.match(read('licenses.html'), /<h1>Licences<\/h1>/);
+  assert.match(read('licenses.html'), /<h3>Restore original IPA fonts<\/h3>/);
+  assert.match(read('licenses.html'), /Latin and monospace fonts/);
+  assert.match(read('licenses.html'), /Back to home/);
+  assert.match(read('licenses.html'), /data-font-source-toggle/);
   assert.match(read('licenses.html'), /landing-font-source/);
+  assert.match(read('licenses.html'), /<h3>恢复 IPA 原始字体<\/h3>/);
+  assert.doesNotMatch(read('licenses.html'), /<h2>恢复 IPA 原始字体<\/h2>/);
+  assert.doesNotMatch(read('licenses.html'), /本项目代码生成|只保存在本机浏览器/);
+  assert.match(read('licenses.html'), /均由代码生成/);
+  assert.match(read('licenses.html'), /\.license-main h3\s*\{/);
+  assert.match(read('licenses.html'), /href="\.\/vendor\/THREE-LICENSE\.txt"/);
+  assert.doesNotMatch(read('licenses.html'), /← 返回首页/);
   assert.match(read('index.html'), /href="\.\/licenses\.html"/);
+  assert.match(read('index.html'), /footer-meta[\s\S]*?REDHEARTSECRETMAN\.TOP · <a class="footer-license" href="\.\/licenses\.html"[^>]*>许可<\/a>/);
+  assert.equal([...read('index.html').matchAll(/class="footer-license"/g)].length, 1);
+});
+
+test('license page returns to home or the homepage footer', () => {
+  const license = read('licenses.html');
+  assert.match(html, /<footer id="footer" class="site-footer obsidian">/);
+  assert.match(license, /data-back="home" href="\.\/index\.html">返回首页<\/a>/);
+  assert.match(license, /data-back="footer" href="\.\/index\.html#footer">返回页尾<\/a>/);
+  assert.match(license, /Back to footer/);
+  assert.match(html, /const footerLanding = location\.hash === '#footer';/);
+  assert.match(html, /if \(footerLanding\) document\.documentElement\.classList\.add\('landing-footer'\);/);
+  assert.match(html, /if \(location\.hash === '#footer'\) document\.body\.classList\.add\('webgl-ready'\);/);
+  assert.match(html, /modulePreload\.href = footerLanding \? '\.\/scene\/metal-plaque\.mjs\?v=crt-stage-\d+' : '\.\/scene\/stage\.mjs\?v=crt-stage-\d+';/);
+  assert.match(styles, /html\.landing-footer body\.reveal-ready \[data-reveal\]/);
+  assert.match(styles, /html\.landing-footer \.envelope-3d-canvas,\s*body\.envelope-3d-ready \.envelope-3d-canvas/);
+  assert.match(styles, /html\.landing-footer \.metal-plaque-frame,\s*body\.metal-3d-ready \.metal-plaque-frame/);
+  assert.match(styles, /@keyframes footer-canvas-in/);
+  assert.doesNotMatch(styles, /landing-footer-loading/);
+  assert.doesNotMatch(html, /landing-footer-loading/);
+  assert.match(script, /const startAtFooter = initialHash === '#footer';/);
+  assert.match(script, /const snapToFooter = \(\) =>/);
+  assert.match(script, /const pinFooterLanding = \(\) =>/);
+  assert.match(script, /if \(startAtFooter\) \{\s*pinFooterLanding\(\);/);
+  assert.match(script, /if \(!startAtFooter\) \{\s*startStage\(\);/);
+  assert.match(script, /footerStageTimer = setTimeout\(startFooterStage, 2200\);/);
+  assert.match(script, /if \(startAtFooter\) metalPlaque\.warmUp\?\.\(\);/);
+  assert.match(script, /const suppressEntrance = startAtFooter && firstSilkPass;/);
+  assert.match(script, /for \(const node of revealNodes\) node\.classList\.add\('is-visible'\);/);
+  assert.doesNotMatch(script, /beginFooterLanding|footerLandingRevealed/);
+});
+
+test('ejected-floppy power-on boot and power-off collapse keep the insert-disk prompt', () => {
+  const stage = read('scene/stage.mjs');
+  assert.match(stage, /const diskPromptActive = state\.powered && !state\.diskInserted && state\.dolly < 0\.72;/);
+  assert.match(stage, /crtBootMix = cp < 0\.78 \|\| diskPromptActive \? 1\.0 : 1\.0 - smoothstep\(0\.78, 1\.0, cp\);/);
+  assert.match(stage, /if \(diskPromptActive\) state\.diskPromptMix = 1;/);
+  assert.match(stage, /const wantDiskPrompt = !state\.diskInserted && !state\.booting && !state\.crtBooting && state\.dolly < 0\.72\s*&& \(state\.powered \|\| state\.crtPower > 0\.001\);/);
+});
+
+test('mobile headlines keep silk motion while viewport changes settle smoothly', () => {
+  const stage = read('scene/stage.mjs');
+  assert.match(script, /readSilkSizeScale/);
+  assert.match(script, /Math\.min\(1, size \/ 58\)/);
+  assert.match(script, /g\.sizeScale/);
+  assert.match(script, /stableViewportHeight/);
+  assert.match(script, /event\.pointerType === 'touch'/);
+  assert.match(script, /about\.classList\.toggle\('paper-settled', settled\)/);
+  assert.match(styles, /body\.webgl-ready \.paper\.paper-settled/);
+  assert.match(stage, /const portraitMix = \(\) => 1 - smoothstep\(0\.88, 1\.02, state\.layoutAspect\)/);
+  assert.match(stage, /state\.layoutAspect = reduceMotion \? camera\.aspect : damp\(state\.layoutAspect, camera\.aspect, 9\.0, dt\)/);
+  assert.match(stage, /state\.viewZoom = reduceMotion \? 1 : damp\(state\.viewZoom, 1, 9\.0, dt\)/);
+  assert.match(stage, /pendingViewport = true;/);
+  assert.match(stage, /applyCanvasSize\(\);/);
+  assert.match(stage, /applyRendererResolution\(\);/);
+  assert.match(stage, /canvas\.getBoundingClientRect\(\)/);
+  assert.match(stage, /new ResizeObserver/);
+  assert.match(stage, /syncViewportNow\(\)/);
+  assert.doesNotMatch(html, /cta-icon|cta-label/);
+  assert.match(html, /class="resume-cta"[^>]*data-copy="resume">Résumé<\/a>/);
+  assert.match(styles, /\.main-nav a::after,\s*\.resume-cta::after \{[\s\S]*?bottom: -2px;[\s\S]*?height: 1px;/);
+  assert.match(styles, /body\[data-language='en'\] \.lang-toggle,\s*body\[data-language='zh'\] \.main-nav a,\s*body\[data-language='zh'\] \.resume-cta \{[\s\S]*?transform: translateY\(1px\);/);
+  assert.match(styles, /\.resume-cta \{[\s\S]*?font-weight: 600;/);
+  assert.match(script, /a\[href\^="\.\/licenses\.html"/);
+  assert.match(script, /licenses\.html\?lang=\$\{language\}/);
+});
+
+test('widescreen hero keeps the headline anchored beside the Macintosh', () => {
+  const stage = read('scene/stage.mjs');
+  assert.match(stage, /const WIDE_HERO_ANCHOR_ASPECT = 1\.8;/);
+  assert.match(stage, /const anchorWidth = Math\.min\(heroWidth, heroHeight \* WIDE_HERO_ANCHOR_ASPECT\);/);
+  assert.match(stage, /state\.heroBaseX = -anchorWidth \* 0\.5 \+ planeWidth \* 0\.5 \+ anchorWidth \* edgeInset;/);
 });
 
 test('the page stays readable without WebGL and hides stage-painted copy with it', () => {

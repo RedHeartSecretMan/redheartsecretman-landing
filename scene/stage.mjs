@@ -21,6 +21,7 @@ import { clamp01, coverDistance, damp, easeInOutCubic, lerp, smoothstep } from '
 // keyboard & rolling foreground mist), a silky seamless optical portal dolly
 // straight through the curved glass, and the floating 10-slot 35mm cinema ring.
 const ROOM_FOV = 37;
+const WIDE_HERO_ANCHOR_ASPECT = 1.8;
 const WORK_FOV = 38;
 const GLASS_ASPECT = 4 / 3;
 
@@ -860,7 +861,7 @@ function paintBoot(canvas, language, progress) {
   context.textAlign = 'center';
   context.fillStyle = 'rgba(240, 198, 162, 0.70)';
   context.font = `${Math.round(height * 0.031)}px ${MONO}`;
-  context.fillText('v0.1.0  ·  REDHEARTSECRETMAN.TOP', width / 2, height * 0.705);
+  context.fillText('v0.1.1  ·  REDHEARTSECRETMAN.TOP', width / 2, height * 0.705);
   context.textAlign = 'left';
 }
 
@@ -1476,6 +1477,8 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     targetFogColor: new THREE.Color(0xc87f4a),
     width: 1,
     height: 1,
+    layoutAspect: 1,
+    viewZoom: 1,
     heroBaseX: 0,
     heroBaseY: 0,
     heroBaseZ: 0.68,
@@ -1640,35 +1643,67 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     heroVaporTexture.needsUpdate = true;
   };
 
-  const portrait = () => camera.aspect < 0.95;
+  const portraitMix = () => 1 - smoothstep(0.88, 1.02, state.layoutAspect);
 
-  const resize = () => {
-    const width = Math.max(1, window.innerWidth);
-    const height = Math.max(1, window.innerHeight);
+  // Position floating Hero typography in WORLD SPACE tightly beside the 1984 Macintosh
+  // (generous inner canvas bleed pad = 140px gives swirling cloud-mist wisps plenty of room without quad clipping!)
+  let lastHeroLayoutAspect = -1;
+  const layoutHero = () => {
+    const aspect = state.layoutAspect;
+    if (Math.abs(aspect - lastHeroLayoutAspect) < 0.0001) return;
+    lastHeroLayoutAspect = aspect;
+    const pMix = portraitMix();
+    const heroZ = lerp(0.68, 0.55, pMix);
+    const camZ0 = lerp(6.62, 10.6, pMix);
+    const dist = camZ0 - heroZ;
+    const heroHeight = 2 * Math.tan((ROOM_FOV * Math.PI) / 360) * dist;
+    const heroWidth = heroHeight * aspect;
+    state.heroViewWidth = heroWidth;
+    const planeWidth = lerp(Math.min(3.84, heroWidth * 0.58), heroWidth * 0.94, pMix);
+    hero.scale.set(planeWidth, (planeWidth * heroCanvas.height) / heroCanvas.width, 1);
+    const edgeInset = lerp(0.105, 0.03, pMix);
+    // On viewports wider than a normal 16:9-ish display (phone landscape, 21:9 / 32:9
+    // ultrawide monitors), cap the horizontal anchor width to the 16:9 reference so the
+    // headline stays fixed in world space beside the Macintosh instead of drifting to the
+    // far-left edge; the extra width becomes symmetric side breathing room.
+    const anchorWidth = Math.min(heroWidth, heroHeight * WIDE_HERO_ANCHOR_ASPECT);
+    state.heroBaseX = -anchorWidth * 0.5 + planeWidth * 0.5 + anchorWidth * edgeInset;
+    state.heroBaseY = lerp(0.06, 1.66, pMix);
+    state.heroBaseZ = heroZ;
+    hero.position.set(state.heroBaseX, state.heroBaseY, heroZ);
+    hero.rotation.set(0, 0.065 * (1 - pMix), 0);
+  };
+
+  // Viewport changes (mobile toolbars sliding away, rotation, window resize) are coalesced
+  // into the next frame. The canvas always matches the real viewport; the scene absorbs the
+  // height change as a temporary camera zoom compensation that gracefully eases back to 1,
+  // while layoutAspect eases between portrait/landscape compositions. No abrupt size twitch.
+  let pendingViewport = true;
+  const applyCanvasSize = () => {
+    // Measure the actual displayed canvas box: on mobile browsers the visual viewport,
+    // window.innerHeight and a fixed full-screen canvas box can change on different ticks.
+    const rect = typeof canvas.getBoundingClientRect === 'function' ? canvas.getBoundingClientRect() : null;
+    const width = Math.max(1, rect && rect.width > 1 ? rect.width : (window.innerWidth || 1));
+    const height = Math.max(1, rect && rect.height > 1 ? rect.height : (window.innerHeight || 1));
+    const first = state.width <= 1 || state.height <= 1;
+    if (!first && width === state.width && height === state.height) return false;
+    if (!first) {
+      const ratio = Math.min(1.45, Math.max(0.7, state.height / height));
+      state.viewZoom = Math.min(1.55, Math.max(0.65, state.viewZoom * ratio));
+    }
     state.width = width;
     state.height = height;
     renderer.setSize(width, height, false);
     post.setSize(Math.round(width * renderer.getPixelRatio()), Math.round(height * renderer.getPixelRatio()));
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
+    if (first) state.layoutAspect = camera.aspect;
+    return true;
+  };
 
-    // Position floating Hero typography in WORLD SPACE tightly beside the 1984 Macintosh
-    // (generous inner canvas bleed pad = 140px gives swirling cloud-mist wisps plenty of room without quad clipping!)
-    const heroZ = portrait() ? 0.55 : 0.68;
-    const camZ0 = portrait() ? 10.6 : 6.62;
-    const dist = camZ0 - heroZ;
-    const heroHeight = 2 * Math.tan((ROOM_FOV * Math.PI) / 360) * dist;
-    const heroWidth = heroHeight * camera.aspect;
-    state.heroViewWidth = heroWidth;
-    const planeWidth = portrait() ? heroWidth * 0.94 : Math.min(3.84, heroWidth * 0.58);
-    hero.scale.set(planeWidth, (planeWidth * heroCanvas.height) / heroCanvas.width, 1);
-    state.heroBaseX = portrait()
-      ? -heroWidth * 0.5 + planeWidth * 0.5 + heroWidth * 0.03
-      : -heroWidth * 0.5 + planeWidth * 0.5 + heroWidth * 0.105;
-    state.heroBaseY = portrait() ? 1.66 : 0.06;
-    state.heroBaseZ = heroZ;
-    hero.position.set(state.heroBaseX, state.heroBaseY, heroZ);
-    hero.rotation.set(0, portrait() ? 0 : 0.065, 0);
+  const applyRendererResolution = () => {
+    renderer.setSize(state.width, state.height, false);
+    post.setSize(Math.round(state.width * renderer.getPixelRatio()), Math.round(state.height * renderer.getPixelRatio()));
   };
 
   const heroCameraPosition = new THREE.Vector3();
@@ -1679,14 +1714,21 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
 
   // Smooth breathing entrance + continuous full-screen zoom into active 35mm film frame on workExit!
   const placeWorkCamera = (aspect, entranceEase = 1, exitZoom = 0) => {
-    if (workCamera.aspect !== aspect) {
+    if (workCamera.aspect !== aspect || workCamera.zoom !== state.viewZoom) {
       workCamera.aspect = aspect;
+      workCamera.zoom = state.viewZoom;
       workCamera.updateProjectionMatrix();
     }
     const halfTan = Math.tan((WORK_FOV * Math.PI) / 360);
-    const baseDist = aspect >= 1
-      ? Math.max(11.4, (STRIP_RADIUS * 1.18) / (halfTan * aspect))
-      : STRIP_RADIUS + Math.max((FRAME_HEIGHT * 1.78) / (2 * halfTan), (FRAME_WIDTH * 1.15) / (2 * halfTan * aspect));
+    // Frame the ring through the eased layout aspect so rotation glides between the close
+    // portrait framing and the wide landscape framing instead of jumping at aspect 1.
+    const framingAspect = Math.max(0.25, state.layoutAspect || aspect);
+    const portraitFraming = STRIP_RADIUS + Math.max(
+      (FRAME_HEIGHT * 1.78) / (2 * halfTan),
+      (FRAME_WIDTH * 1.15) / (2 * halfTan * framingAspect),
+    );
+    const landscapeFraming = Math.max(11.4, (STRIP_RADIUS * 1.18) / (halfTan * framingAspect));
+    const baseDist = lerp(portraitFraming, landscapeFraming, smoothstep(0.9, 1.12, framingAspect));
     const zoomFactor = lerp(1.22, 1.0, easeInOutCubic(clamp01(entranceEase)));
     // Exact distance where the SINGLE morphed flat frame fills 100% of the viewport cleanly!
     const coverDist = Math.min(
@@ -1697,13 +1739,14 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     const zEase = easeInOutCubic(clamp01(exitZoom));
     workCamera.position.set(
       0,
-      lerp(aspect < 1 ? 0.22 : 0.18, 0.0, zEase),
+      lerp(lerp(0.22, 0.18, smoothstep(0.9, 1.12, framingAspect)), 0.0, zEase),
       lerp(baseDist * zoomFactor, fullScreenZ, zEase),
     );
     workCamera.lookAt(0, lerp(-0.14, 0.0, zEase), 0);
   };
 
   const placeCamera = (dolly, revealEase = 1) => {
+    const pMix = portraitMix();
     const eased = easeInOutCubic(clamp01(dolly / 0.78));
     // Gentle entrance settling glide + true 3D camera orbit parallax (so grounded hardware
     // & floor never tilt/clip into each other when the user moves their mouse!)
@@ -1713,12 +1756,12 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     const camPy = -state.pointer.y * 0.14 * parallax;
     heroCameraPosition.set(
       camPx,
-      (portrait() ? 0.90 : 0.68 + introOffset * 0.14) + camPy,
-      (portrait() ? 10.6 : 6.62) + introOffset,
+      lerp(0.68 + introOffset * 0.14, 0.90, pMix) + camPy,
+      lerp(6.62, 10.6, pMix) + introOffset,
     );
     heroCameraTarget.set(
-      (portrait() ? 0 : 0.14) + camPx * 0.16,
-      (portrait() ? 0.02 : -0.18) + camPy * 0.12,
+      lerp(0.14, 0, pMix) + camPx * 0.16,
+      lerp(-0.18, 0.02, pMix) + camPy * 0.12,
       0.14,
     );
 
@@ -1759,6 +1802,19 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     lastTime = now;
     const time = now / 1000;
 
+    if (pendingViewport) {
+      pendingViewport = false;
+      applyCanvasSize();
+    }
+    state.layoutAspect = reduceMotion ? camera.aspect : damp(state.layoutAspect, camera.aspect, 9.0, dt);
+    state.viewZoom = reduceMotion ? 1 : damp(state.viewZoom, 1, 9.0, dt);
+    if (Math.abs(state.viewZoom - 1) < 0.0005) state.viewZoom = 1;
+    layoutHero();
+    if (Math.abs(camera.zoom - state.viewZoom) > 0.0001) {
+      camera.zoom = state.viewZoom;
+      camera.updateProjectionMatrix();
+    }
+
     // Adaptive render budget: if a weaker GPU (e.g. integrated Windows graphics)
     // stays below ~33fps for a sustained stretch, step the internal resolution down
     // slightly until interaction is fluid again. Fast machines stay at full DPR.
@@ -1772,7 +1828,7 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
         if (avgFrame > 0.03 && renderScale > 0.68) {
           renderScale = Math.max(0.68, renderScale * 0.84);
           renderer.setPixelRatio(basePixelRatio * renderScale);
-          resize();
+          applyRendererResolution();
         }
       }
     } else if (rawDt >= 0.12) {
@@ -1859,15 +1915,20 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     // Diegetic in-CRT power-on calibration (renders strictly inside the Macintosh
     // CRT glass on Home & continuously inside the monitor if zooming into Work!)
     let crtBootMix = 0;
+    const diskPromptActive = state.powered && !state.diskInserted && state.dolly < 0.72;
     if (!state.booting && state.crtBooting) {
       const crtElapsed = now - state.crtBootStart;
       const cp = clamp01(crtElapsed / (state.crtBootDuration || CRT_BOOT_MS));
       paintBoot(bootCanvas, state.language, Math.min(1, cp / 0.80));
       bootTexture.needsUpdate = true;
-      crtBootMix = cp < 0.78 ? 1.0 : 1.0 - smoothstep(0.78, 1.0, cp);
+      // With the floppy ejected, hold the cathode boot screen at full overlay through
+      // the calibration tail and snap straight to the insert-disk prompt at completion;
+      // fading out to the live reel first would flash normal content before the prompt.
+      crtBootMix = cp < 0.78 || diskPromptActive ? 1.0 : 1.0 - smoothstep(0.78, 1.0, cp);
       if (cp >= 1.0) {
         state.crtBooting = false;
         crtBootMix = 0;
+        if (diskPromptActive) state.diskPromptMix = 1;
         state.lastReelSwitch = now;
       }
     }
@@ -1916,8 +1977,10 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
       }
     }
 
-    // Smoothly fade in the classic 1984 Macintosh "?" insert-disk screen while ejected & powered ON
-    const wantDiskPrompt = state.powered && !state.diskInserted && !state.crtBooting && state.dolly < 0.72;
+    // Smoothly fade in the classic 1984 Macintosh "?" insert-disk screen while ejected & powered ON;
+    // hold it through the CRT power-off collapse so shutdown implodes the prompt instead of the reel.
+    const wantDiskPrompt = !state.diskInserted && !state.booting && !state.crtBooting && state.dolly < 0.72
+      && (state.powered || state.crtPower > 0.001);
     state.diskPromptMix = reduceMotion
       ? (wantDiskPrompt ? 1 : 0)
       : damp(state.diskPromptMix, wantDiskPrompt ? 1 : 0, 7.5, dt);
@@ -2002,7 +2065,8 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
 
     const dollySettle = easeInOutCubic(clamp01(state.dolly * 1.25));
     const roomFade = 1 - smoothstep(0.32, 0.76, state.dolly);
-    const activeHomeY = portrait() ? -1.88 : HOME_Y;
+    const pMix = portraitMix();
+    const activeHomeY = lerp(HOME_Y, -1.88, pMix);
     studioFloor.position.y = activeHomeY - 0.006;
     backFog.position.y = activeHomeY + 3.45;
 
@@ -2017,11 +2081,11 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     shadowMat.opacity = 0.98 * roomFade;
     backHalo.material.opacity = 0.16 * studioBreath * roomFade;
 
-    const baseRotY = lerp(portrait() ? -0.18 : HOME_ROT_Y, 0, dollySettle);
+    const baseRotY = lerp(lerp(HOME_ROT_Y, -0.18, pMix), 0, dollySettle);
     // Keep Macintosh, keyboard & mouse rigidly grounded flat on the stage floor during Hero
     device.rotation.y = baseRotY;
     device.rotation.x = lerp(0.0, 0.055, dollySettle);
-    device.position.x = lerp(portrait() ? 0 : HOME_X, 0, dollySettle);
+    device.position.x = lerp(HOME_X * (1 - pMix), 0, dollySettle);
     device.position.y = lerp(activeHomeY, -1.42, dollySettle);
     device.updateMatrixWorld(true);
 
@@ -2112,14 +2176,14 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     const floatX = Math.cos(time * 0.56) * 0.0075 * breathAmp * airFloat;
     // Stay coupled in 3D depth beside the Macintosh on early dolly (0..0.12), then gently keep
     // the dispersing/condensing cloud plume cleanly framed in the open left sky (NEVER overlapping the Mac!)
-    const inViewShepherdX = portrait() ? 0 : easeInOutCubic(smoothstep(0.08, 0.44, state.dolly)) * 0.22;
+    const inViewShepherdX = (1 - pMix) * easeInOutCubic(smoothstep(0.08, 0.44, state.dolly)) * 0.22;
     const inViewShepherdZ = -easeInOutCubic(smoothstep(0.10, 0.44, state.dolly)) * 0.24;
     const heroOpacity = 1 - smoothstep(0.56, 0.68, state.dolly);
 
     hero.position.x = state.heroBaseX + inViewShepherdX + floatX;
     hero.position.y = state.heroBaseY + floatY + totalDissolve * 0.05;
     hero.position.z = state.heroBaseZ + inViewShepherdZ;
-    hero.rotation.y = (portrait() ? 0 : 0.065) * (1 - dollySettle * 0.45);
+    hero.rotation.y = 0.065 * (1 - pMix) * (1 - dollySettle * 0.45);
     hero.rotation.z = 0;
 
     heroMat.uniforms.time.value = time;
@@ -2257,11 +2321,41 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     frameId = requestAnimationFrame(renderFrame);
   };
 
-  resize();
-  window.addEventListener('resize', () => {
-    resize();
+  applyCanvasSize();
+  layoutHero();
+  pendingViewport = false;
+
+  const syncViewportNow = () => {
+    pendingViewport = true;
+    if (!state.active) return;
+    if (reduceMotion) {
+      requestFrame();
+      return;
+    }
+    pendingViewport = false;
+    if (!applyCanvasSize()) return;
+    // ResizeObserver runs after rAF and before paint; render the new canvas box right here
+    // so mobile toolbar animations never stretch a stale drawing buffer for a frame.
+    cancelAnimationFrame(frameId);
+    frameId = 0;
+    renderFrame(performance.now());
+  };
+  const scheduleViewportSync = () => {
+    pendingViewport = true;
     requestFrame();
-  }, { passive: true });
+  };
+  window.addEventListener('resize', scheduleViewportSync, { passive: true });
+  // iOS Safari can animate the toolbar through the visual viewport as well.
+  window.visualViewport?.addEventListener?.('resize', scheduleViewportSync, { passive: true });
+  let resizeObs = null;
+  if (typeof ResizeObserver !== 'undefined') {
+    resizeObs = new ResizeObserver(() => {
+      // Observe the displayed canvas box itself: toolbar-driven CSS box changes and
+      // orientation changes both arrive here before the browser paints.
+      syncViewportNow();
+    });
+    resizeObs.observe(canvas);
+  }
 
   if (reduceMotion) {
     state.booting = false;
@@ -2485,6 +2579,7 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     },
     dispose() {
       cancelAnimationFrame(frameId);
+      resizeObs?.disconnect();
       for (const item of disposables) item.dispose?.();
       post.dispose();
       renderer.dispose();

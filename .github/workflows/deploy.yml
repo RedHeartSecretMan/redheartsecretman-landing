@@ -31,7 +31,7 @@ jobs:
           mkdir -p _site/docs
           cp index.html styles.css redirect.js favicon.svg licenses.html _site/
           cp -R vendor scene fonts _site/
-          cp docs/preview.jpg _site/docs/
+          cp docs/preview.jpg docs/preview-zh-CN.jpg _site/docs/
       - name: Upload site
         uses: actions/upload-pages-artifact@v4
         with:

@@ -2,18 +2,27 @@
 // synchronized kinetic Work titles & gliding dot ring, interactive Macintosh
 // CRT reel switching, editorial reveals, and WebGL stage bridge.
 (() => {
-  // Always land cleanly at Home (y = 0) when opening or refreshing the page:
-  // prevent browser scrollRestoration or stale #work hashes from skipping Home!
+  // Ordinary visits land cleanly at Home (y = 0) even if a stale #work hash is
+  // present. A #footer deep link from the license page lands at the footer instead.
   if (typeof history !== 'undefined' && 'scrollRestoration' in history) {
     history.scrollRestoration = 'manual';
   }
+  const initialHash = (typeof window !== 'undefined' && window.location?.hash) || '';
+  const startAtFooter = initialHash === '#footer';
+  if (startAtFooter) {
+    // Render the footer landing in its final layout immediately; no boot veil or entrance motion.
+    document.documentElement?.classList?.add('landing-footer');
+    document.documentElement?.classList?.remove('is-booting');
+    document.body?.classList?.add('webgl-ready');
+    document.body?.classList?.remove('booting');
+  }
   if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
-    if (window.location?.hash && window.location.hash !== '#home') {
+    if (initialHash && initialHash !== '#home' && !startAtFooter) {
       try { history.replaceState(null, '', window.location.pathname + window.location.search); } catch { /* ignore */ }
     }
-    window.scrollTo(0, 0);
+    if (!startAtFooter) window.scrollTo(0, 0);
     window.addEventListener?.('pageshow', (event) => {
-      if (!event.persisted) window.scrollTo(0, 0);
+      if (!event.persisted && !startAtFooter) window.scrollTo(0, 0);
     });
   }
 
@@ -146,7 +155,7 @@
         locationLabel: '\u5e38\u9a7b\u57ce\u5e02',
         location: '\u4e2d\u56fd \u00b7 \u4e0a\u6d77',
       },
-      footer: { top: '\u56de\u5230\u9876\u90e8', seal: '\u6a21\u578b\u7cfb\u7edf \u00b7 \u53ef\u9a8c\u8bc1 AI', license: '\u5b57\u4f53\u8bb8\u53ef' },
+      footer: { top: '\u56de\u5230\u9876\u90e8', seal: '\u6a21\u578b\u7cfb\u7edf \u00b7 \u53ef\u9a8c\u8bc1 AI', license: '\u8bb8\u53ef' },
       langLabel: 'EN',
       title: '\u738b\u660a \u2014 AI \u5de5\u7a0b\u5e08',
       description: '\u738b\u660a\u7684\u4e2a\u4eba\u4e3b\u9875\uff1a\u6a21\u578b\u5e94\u7528\u6d4b\u8bd5\u5f00\u53d1\u3001\u63a8\u7406\u7cfb\u7edf\u3001\u89c6\u89c9\u7b97\u6cd5\u4e0e\u53ef\u590d\u73b0\u7684 AI \u5de5\u5177\u3002',
@@ -171,6 +180,17 @@
       return false;
     }
   })();
+
+  // Layout viewport height from the 100svh hero section: browser toolbars can hide or
+  // show while scrolling, but the page scroll narrative must keep using a stable height.
+  const stableViewportHeight = () => {
+    try {
+      const hero = typeof document.getElementById === 'function' ? document.getElementById('home') : null;
+      const heroHeight = hero?.getBoundingClientRect?.().height || 0;
+      if (document.body?.classList?.contains('webgl-ready') && heroHeight > 1) return heroHeight;
+    } catch { /* fall back to innerHeight */ }
+    return window.innerHeight || 1;
+  };
   const carousel = query('[data-carousel]');
   const dotsHost = query('[data-dots]');
   const dotsRing = query('[data-dots-ring]');
@@ -265,8 +285,47 @@
   let lastWheelAbsStep = 0;
 
   const maxScroll = () => Math.max(0, (document.documentElement?.scrollHeight || 0) - (window.innerHeight || 0));
+  const footerTargetY = () => {
+    const footer = typeof document.getElementById === 'function' ? document.getElementById('footer') : null;
+    if (footer) {
+      const top = Math.round(footer.getBoundingClientRect().top + (window.scrollY || 0));
+      if (Number.isFinite(top) && top > 0) return top;
+    }
+    return maxScroll();
+  };
+  const snapToFooter = () => {
+    if (typeof window.scrollTo === 'function') {
+      window.scrollTo(0, Math.min(maxScroll(), footerTargetY()));
+    }
+  };
+  let footerLandingObserver = null;
+  let footerLandingPinned = false;
+  const releaseFooterLandingPin = () => {
+    footerLandingPinned = false;
+    footerLandingObserver?.disconnect();
+    footerLandingObserver = null;
+  };
+  const keepFooterInView = () => {
+    if (startAtFooter && footerLandingPinned) snapToFooter();
+  };
+  const pinFooterLanding = () => {
+    if (!startAtFooter || footerLandingPinned) return;
+    footerLandingPinned = true;
+    snapToFooter();
+    window.addEventListener?.('pointerdown', releaseFooterLandingPin, { once: true, passive: true });
+    window.addEventListener?.('wheel', releaseFooterLandingPin, { once: true, passive: true });
+    window.addEventListener?.('touchstart', releaseFooterLandingPin, { once: true, passive: true });
+    window.addEventListener?.('keydown', releaseFooterLandingPin, { once: true });
+    window.addEventListener?.('load', keepFooterInView, { once: true });
+    if (typeof ResizeObserver !== 'undefined') {
+      footerLandingObserver = new ResizeObserver(keepFooterInView);
+      const main = typeof document.querySelector === 'function' ? document.querySelector('main') : null;
+      if (main) footerLandingObserver.observe(main);
+      if (document.body) footerLandingObserver.observe(document.body);
+    }
+  };
   const getSectionAnchors = () => {
-    const vh = window.innerHeight || 900;
+    const vh = stableViewportHeight();
     const ms = maxScroll();
     const aboutEl = typeof document.getElementById === 'function' ? document.getElementById('about') : null;
     const aboutY = aboutEl
@@ -408,7 +467,7 @@
       if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
       // Scrolling down while Macintosh is OFF wakes the CRT right inside the monitor
       // while letting your scroll glide continuously into the screen!
-      if (stage && event.deltaY > 0 && (window.scrollY || 0) < (window.innerHeight || 1) * 0.45) {
+      if (stage && event.deltaY > 0 && (window.scrollY || 0) < stableViewportHeight() * 0.45) {
         stage.ensureDiskInserted?.();
         if (!stage.powered) wakeMacintoshCrt();
       }
@@ -492,7 +551,7 @@
         if (!target) return;
         event.preventDefault();
         const dest = id === 'work'
-          ? window.innerHeight * 1.04
+          ? stableViewportHeight() * 1.04
           : target.getBoundingClientRect().top + (window.scrollY || 0);
         if (id === 'work' && stage) {
           stage.ensureDiskInserted?.();
@@ -605,6 +664,14 @@
 
   const dampVal = (cur, target, rate, dt) => cur + (target - cur) * (1 - Math.exp(-rate * dt));
 
+  const readSilkSizeScale = (node) => {
+    if (typeof getComputedStyle !== 'function') return 1;
+    const size = Number.parseFloat(getComputedStyle(node).fontSize) || 0;
+    // Keep the desktop 58px+ headline wave amplitude; smaller headlines (phones) scale
+    // proportionally so individual glyphs keep the same visual rhythm without baseline drift.
+    return size > 0 ? Math.min(1, size / 58) : 1;
+  };
+
   const collectSilkChars = (node) => {
     if (!node || typeof node.querySelectorAll !== 'function') return [];
     return [...node.querySelectorAll('.work-char')].map((el) => ({
@@ -715,6 +782,7 @@
         node,
         chars: collectSilkChars(node),
         ruleCanvases: collectRuleCanvases(node),
+        sizeScale: readSilkSizeScale(node),
         active: false,
         breathImpulse: 0,
         breathBoost: 0,
@@ -733,6 +801,7 @@
     if (g) {
       g.chars = collectSilkChars(node);
       g.ruleCanvases = collectRuleCanvases(node);
+      g.sizeScale = readSilkSizeScale(node);
       if (reduceMotion && g.ruleCanvases.length) {
         for (const rc of g.ruleCanvases) drawSilkRuleCanvas(rc, 0, 0, 0, 0, 0.016);
       }
@@ -786,6 +855,7 @@
       g.swayY += g.swayVelY * dt;
 
       const amp = 1 + g.breathBoost;
+      const sizeScale = g.sizeScale || 1;
       for (let i = 0; i < g.chars.length; i += 1) {
         const { el, u, row } = g.chars[i];
         const phase = t * 1.18 - u * 2.45 - row * 0.44;
@@ -793,12 +863,12 @@
         const drape = 0.58 + 0.42 * Math.sin(u * Math.PI);
         const trail = 0.68 + u * 0.48;
 
-        const tx = Math.cos(phase * 0.86) * 0.62 * amp + g.swayX * trail;
-        const ty = (Math.sin(phase) * 2.15 + Math.sin(phase2) * 0.82) * amp + g.swayY * drape;
-        const tz = (Math.sin(phase + 0.52) * 4.8 + Math.cos(phase2) * 1.6) * amp + g.swayX * 0.52 * drape;
-        const ry = (Math.cos(phase) * 2.05 + Math.sin(phase2) * 0.68) * amp + g.swayX * 0.46;
-        const rx = (-Math.sin(phase + 0.34) * 1.25) * amp - g.swayY * 0.34;
-        const rz = (Math.cos(phase + 0.22) * 0.38) * amp - g.swayX * 0.11;
+        const tx = (Math.cos(phase * 0.86) * 0.62 * (1 + g.breathBoost) + g.swayX * trail) * sizeScale;
+        const ty = ((Math.sin(phase) * 2.15 + Math.sin(phase2) * 0.82) * (1 + g.breathBoost) + g.swayY * drape) * sizeScale;
+        const tz = ((Math.sin(phase + 0.52) * 4.8 + Math.cos(phase2) * 1.6) * (1 + g.breathBoost) + g.swayX * 0.52 * drape) * sizeScale;
+        const ry = ((Math.cos(phase) * 2.05 + Math.sin(phase2) * 0.68) * (1 + g.breathBoost) + g.swayX * 0.46) * sizeScale;
+        const rx = ((-Math.sin(phase + 0.34) * 1.25) * (1 + g.breathBoost) - g.swayY * 0.34) * sizeScale;
+        const rz = ((Math.cos(phase + 0.22) * 0.38) * (1 + g.breathBoost) - g.swayX * 0.11) * sizeScale;
 
         el.style.transform = `translate3d(${tx.toFixed(2)}px,${ty.toFixed(2)}px,${tz.toFixed(2)}px) rotateY(${ry.toFixed(2)}deg) rotateX(${rx.toFixed(2)}deg) rotateZ(${rz.toFixed(2)}deg)`;
       }
@@ -813,6 +883,12 @@
 
     silkRaf = anyActive ? requestAnimationFrame(stepSilkWave) : 0;
   };
+
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('resize', () => {
+      for (const g of silkGroups.values()) g.sizeScale = readSilkSizeScale(g.node);
+    }, { passive: true });
+  }
 
   // Called every animation frame at 60fps with exact damped continuous slot float & velocity!
   let lastRingX = -999;
@@ -1011,7 +1087,7 @@
       // Always block horizontal browser history back/forward swipe across the entire showcase!
       event.preventDefault();
 
-      const vh = window.innerHeight || 900;
+      const vh = stableViewportHeight();
       const sy = window.scrollY || 0;
       const inWorkZone = sy >= vh * 0.60 && sy <= vh * 1.55;
       if (!inWorkZone) return;
@@ -1233,7 +1309,7 @@
     if (!hostLink || !envelopeCanvas) return;
     try {
       await ensureDisplayFonts();
-      const { initPaperEnvelope } = await import('./scene/paper-envelope.mjs?v=crt-stage-141');
+      const { initPaperEnvelope } = await import('./scene/paper-envelope.mjs?v=crt-stage-154');
       paperEnvelope = initPaperEnvelope({
         hostLink,
         canvas: envelopeCanvas,
@@ -1244,8 +1320,11 @@
       if (paperEnvelope) {
         body?.classList.add('envelope-3d-ready');
         paperEnvelope.resize?.();
+      } else if (startAtFooter) {
+        document.documentElement?.classList?.remove('landing-footer');
       }
     } catch (error) {
+      if (startAtFooter) document.documentElement?.classList?.remove('landing-footer');
       console.warn('3D archival paper envelope unavailable; using paper card fallback:', error);
     }
   };
@@ -1289,6 +1368,9 @@
     for (const node of queryAll('[data-copy]')) {
       const value = pick(text, node.dataset.copy);
       if (typeof value === 'string') node.textContent = value;
+    }
+    for (const link of queryAll('a[href^="./licenses.html"], a[href^="licenses.html"]')) {
+      link.setAttribute('href', `./licenses.html?lang=${language}`);
     }
     for (const node of queryAll('[data-copy-html]')) {
       const value = pick(text, node.dataset.copyHtml);
@@ -1359,6 +1441,7 @@
     }
   };
   const cachedVars = { dolly: '', workUi: '', workExit: '', cover: '', aboutEnter: '' };
+  let paperSettled = false;
   const setRootVar = (key, cssName, val) => {
     if (cachedVars[key] === val) return;
     cachedVars[key] = val;
@@ -1366,7 +1449,7 @@
   };
 
   const onScroll = () => {
-    const viewport = window.innerHeight || 1;
+    const viewport = stableViewportHeight();
     targetScroll = window.scrollY || 0;
     armHandheldScenes(viewport);
     // Native scrollbar / touch scroll into CRT wakes the CRT & seats an ejected floppy automatically!
@@ -1406,10 +1489,18 @@
     body?.classList.toggle('on-paper', onPaper);
 
     // Scope --about-enter directly onto #about (ZERO global :root style recalc during Work -> About!)
-    const aboutEnter = sCurve(1 - aboutRect.top / (viewport * 0.90)).toFixed(3);
+    const aboutEnterValue = sCurve(1 - aboutRect.top / (viewport * 0.90));
+    const aboutEnter = aboutEnterValue.toFixed(3);
     if (cachedVars.aboutEnter !== aboutEnter) {
       cachedVars.aboutEnter = aboutEnter;
       about.style.setProperty('--about-enter', aboutEnter);
+    }
+    // Release the compositor scale layer once the paper has landed, keeping the 3D silk
+    // headline glyphs crisp at rest without changing the entrance choreography.
+    const settled = aboutEnterValue >= 0.9995;
+    if (paperSettled !== settled) {
+      paperSettled = settled;
+      about.classList.toggle('paper-settled', settled);
     }
 
     if (!stage) return;
@@ -1426,7 +1517,7 @@
   let enterWorkTimer = 0;
   const enterWorkFromHardware = () => {
     clearTimeout(enterWorkTimer);
-    const dest = window.innerHeight * 1.04;
+    const dest = stableViewportHeight() * 1.04;
     stage?.ensureDiskInserted?.();
     if (stage && !stage.powered) {
       wakeMacintoshCrt(2280);
@@ -1435,10 +1526,12 @@
   };
 
   window.addEventListener('pointermove', (event) => {
+    // Touch scrolling should move the page, never the desktop-style pointer parallax camera.
+    if (event.pointerType === 'touch') return;
     if (!reduceMotion) {
       stage?.setPointer((event.clientX / (window.innerWidth || 1)) * 2 - 1, (event.clientY / (window.innerHeight || 1)) * 2 - 1);
     }
-    if (stage && (window.scrollY || 0) < (window.innerHeight || 1) * 0.72 && !event.target?.closest?.('header, a, button')) {
+    if (stage && (window.scrollY || 0) < stableViewportHeight() * 0.72 && !event.target?.closest?.('header, a, button')) {
       const hit = stage.hitTestHardware?.(event.clientX, event.clientY);
       stage.setHoveredKey?.(hit?.part === 'keyboard' ? hit.keyMesh : null);
       body?.classList.toggle('over-crt', Boolean(hit));
@@ -1450,7 +1543,7 @@
 
   window.addEventListener('click', (event) => {
     if (event.target?.closest?.('header, a, button')) return;
-    if (!stage || stage.booting || (window.scrollY || 0) >= (window.innerHeight || 1) * 0.72) return;
+    if (!stage || stage.booting || (window.scrollY || 0) >= stableViewportHeight() * 0.72) return;
     const hit = stage.hitTestHardware?.(event.clientX, event.clientY);
     if (!hit) return;
     if (hit.part === 'power') {
@@ -1485,6 +1578,9 @@
     for (const section of sections) observer.observe(section);
 
     const revealNodes = queryAll('[data-reveal]');
+    if (startAtFooter) {
+      for (const node of revealNodes) node.classList.add('is-visible');
+    }
     if (revealNodes.length && !reduceMotion) {
       body?.classList.add('reveal-ready');
       const revealObserver = new IntersectionObserver((entries) => {
@@ -1504,22 +1600,27 @@
     if (silkHeadlines.length && !reduceMotion) {
       const armed = new WeakMap();
       let lastSilkScrollY = window.scrollY || 0;
+      let firstSilkPass = true;
       for (const el of silkHeadlines) armed.set(el, true);
       const silkObserver = new IntersectionObserver((entries) => {
         const curY = window.scrollY || 0;
         const dirY = curY >= lastSilkScrollY ? -1 : 1;
         lastSilkScrollY = curY;
+        const suppressEntrance = startAtFooter && firstSilkPass;
         for (const entry of entries) {
           setSilkActive(entry.target, entry.isIntersecting);
           if (entry.isIntersecting) {
             if (armed.get(entry.target)) {
               armed.set(entry.target, false);
-              triggerSilkMomentum(entry.target, { vx: 0, vy: dirY * 11.0, breath: 0.96 });
+              if (!suppressEntrance) {
+                triggerSilkMomentum(entry.target, { vx: 0, vy: dirY * 11.0, breath: 0.96 });
+              }
             }
           } else {
             armed.set(entry.target, true);
           }
         }
+        firstSilkPass = false;
       }, { threshold: 0.25 });
       for (const el of silkHeadlines) silkObserver.observe(el);
     }
@@ -1538,10 +1639,10 @@
       return;
     }
     const bootFailsafe = setTimeout(() => {
-      if (!stage) releaseBootVeil();
+      if (!stage && !startAtFooter) releaseBootVeil();
     }, 3500);
     try {
-      const { createStage } = await import('./scene/stage.mjs?v=crt-stage-141');
+      const { createStage } = await import('./scene/stage.mjs?v=crt-stage-154');
       clearTimeout(bootFailsafe);
       let lastCrtBoot = -1;
       stage = await createStage({
@@ -1565,7 +1666,7 @@
         },
       });
       body.classList.add('webgl-ready');
-      if (stage.booting) {
+      if (stage.booting && !startAtFooter) {
         body.classList.add('booting');
         let skipOnce = null;
         const finishBoot = () => {
@@ -1590,23 +1691,25 @@
         window.addEventListener('wheel', skipOnce, { passive: true });
         window.addEventListener('keydown', skipOnce);
       } else {
-        releaseBootVeil();
+        stage?.skipBoot();
+        if (!startAtFooter) releaseBootVeil();
       }
       stage.setContent({ projects: list(), language, hero: heroSpec() });
       stage.setSlot(slotCursor, current);
       syncKineticWorkUi(slotCursor);
-      // Guarantee fresh page loads always begin on Home (y = 0), never restored deep into Work
-      if (typeof window.scrollTo === 'function' && (window.scrollY || 0) > 0) {
-        window.scrollTo(0, 0);
-      }
-      onScroll();
     } catch (error) {
       clearTimeout(bootFailsafe);
       console.warn('WebGL stage unavailable; using the document fallback:', error);
       body?.classList.remove('webgl-ready');
-      releaseBootVeil();
+      if (!startAtFooter) releaseBootVeil();
       stageCanvas.classList?.add('stage-fallback');
     }
+    // Ordinary fresh loads begin on Home (y = 0); #footer deep links land at the footer.
+    if (typeof window.scrollTo === 'function') {
+      if (startAtFooter) keepFooterInView();
+      else if ((window.scrollY || 0) > 0) window.scrollTo(0, 0);
+    }
+    onScroll();
   };
 
   // --- Contact Full-Bleed 3D Architectural CNC Titanium Gallery Stage ----
@@ -1617,7 +1720,7 @@
     if (!contactSection || !metalCanvas) return;
     try {
       await ensureDisplayFonts();
-      const { initMetalPlaque } = await import('./scene/metal-plaque.mjs?v=crt-stage-141');
+      const { initMetalPlaque } = await import('./scene/metal-plaque.mjs?v=crt-stage-154');
       metalPlaque = initMetalPlaque({
         section: contactSection,
         canvas: metalCanvas,
@@ -1628,8 +1731,12 @@
       if (metalPlaque) {
         body?.classList.add('metal-3d-ready');
         metalPlaque.resize?.();
+        if (startAtFooter) metalPlaque.warmUp?.();
+      } else if (startAtFooter) {
+        document.documentElement?.classList?.remove('landing-footer');
       }
     } catch (error) {
+      if (startAtFooter) document.documentElement?.classList?.remove('landing-footer');
       console.warn('3D CNC titanium studio unavailable; using fallback card:', error);
     }
   };
@@ -1646,9 +1753,32 @@
     idle(() => metalPlaque?.warmUp?.(), 1550);
   };
 
-  bakeCottonPaperTile();
+  if (!startAtFooter) bakeCottonPaperTile();
   applyLanguage(language, false);
-  startStage();
+  if (startAtFooter) {
+    pinFooterLanding();
+    setTimeout(bakeCottonPaperTile, 900);
+  }
+  if (!startAtFooter) {
+    startStage();
+  } else {
+    // The hero CRT stage is offscreen on a direct #footer landing; pre-reserved layout
+    // keeps the page stable immediately, and the stage wakes on first interaction/idle.
+    let footerStageStarted = false;
+    let footerStageTimer = 0;
+    const footerStageEvents = ['pointerdown', 'wheel', 'touchstart', 'keydown'];
+    const startFooterStage = () => {
+      if (footerStageStarted) return;
+      footerStageStarted = true;
+      if (footerStageTimer) clearTimeout(footerStageTimer);
+      for (const evt of footerStageEvents) window.removeEventListener?.(evt, startFooterStage);
+      startStage();
+    };
+    footerStageTimer = setTimeout(startFooterStage, 2200);
+    for (const evt of footerStageEvents) {
+      window.addEventListener?.(evt, startFooterStage, { once: true, passive: true });
+    }
+  }
   if (!savedLanguage) {
     detectLanguageByIp().then((detected) => {
       if (detected && !languageLocked && detected !== language) {
@@ -1657,12 +1787,23 @@
     });
   }
   if (!isHandheld) {
-    startPaperEnvelope();
-    startContactExperience();
+    if (startAtFooter) {
+      // Contact is the only visible scene on a #footer landing; load the offscreen
+      // About envelope once the titanium studio is initialized.
+      Promise.resolve(startContactExperience()).then(() => startPaperEnvelope());
+    } else {
+      startPaperEnvelope();
+      startContactExperience();
+    }
+  } else if (startAtFooter) {
+    handheldPaperStarted = true;
+    handheldMetalStarted = true;
+    Promise.resolve(startContactExperience()).then(() => startPaperEnvelope());
   }
   scheduleIdleWarmups();
   document.fonts?.ready?.then(() => {
     paperEnvelope?.refreshLanguage?.();
     metalPlaque?.refreshLanguage?.();
+    keepFooterInView();
   });
 })();
