@@ -194,11 +194,11 @@ void main() {
   gl_FragColor.rgb += n * grain * grainWeight * tubeMask;
 }`;
 
-export function createPost(renderer) {
+export function createPost(renderer, { samples = 4 } = {}) {
   const extensions = renderer.extensions;
   const hdr = extensions.has('EXT_color_buffer_half_float') || extensions.has('EXT_color_buffer_float');
   const type = hdr ? THREE.HalfFloatType : THREE.UnsignedByteType;
-  const rtOpts = { type, samples: 4, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
+  const rtOpts = { type, samples, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
   const sceneTarget = new THREE.WebGLRenderTarget(1, 1, rtOpts);
   const portalTarget = new THREE.WebGLRenderTarget(1, 1, rtOpts);
   const mixTarget = new THREE.WebGLRenderTarget(1, 1, {

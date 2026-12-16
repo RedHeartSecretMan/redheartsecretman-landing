@@ -10,6 +10,7 @@
 //   -> warm obsidian sumi capillary ink-bleed into me.redheartsecretman.top (#070609).
 
 import * as THREE from '../vendor/three.module.js';
+import { detectRenderQuality, gpuRendererFromGL } from './quality.mjs';
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const smoothC2 = (s, a, b) => {
@@ -319,10 +320,10 @@ function createWaxSealMaps() {
 }
 
 // Paint tack-sharp 4K letterpress envelope front addressing (bilingual, zero texture blur!)
-function createEnvelopeFrontTexture(copy, lang, maxAniso = 16) {
+function createEnvelopeFrontTexture(copy, lang, maxAniso = 16, textureScale = 1) {
   const baseW = 2048;
   const baseH = 1220;
-  const scale = 1.25; // 2560 x 1525 (~4.7x supersampled vs display width: razor-sharp & fast GPU upload!)
+  const scale = 1.25 * textureScale; // tier-scaled supersampling for crisp letterpress front addressing
   const w = baseW;
   const h = baseH;
   const canvas = document.createElement('canvas');
@@ -440,10 +441,10 @@ function createEnvelopeFrontTexture(copy, lang, maxAniso = 16) {
 }
 
 // Paint crisp high-DPI 3K letterpress inner face of the tri-folded archival letter (3 sections UV-mapped cleanly!)
-function createLetterTextures(copy, aboutCopy, lang, maxAniso = 16) {
+function createLetterTextures(copy, aboutCopy, lang, maxAniso = 16, textureScale = 1) {
   const w = 1600;
   const h = 1080;
-  const scale = 1.5; // 2400 x 1620 razor-sharp letterpress sheet!
+  const scale = 1.5 * textureScale; // tier-scaled letterpress sheet resolution
   const serif = lang === 'zh'
     ? '"STIX Two Text", "Songti SC", "STSong", "Noto Serif SC", serif'
     : '"STIX Two Text", Georgia, serif';
@@ -587,7 +588,7 @@ function createLetterTextures(copy, aboutCopy, lang, maxAniso = 16) {
   drawTigerCrest(bk, w * 0.5, h / 6, 86, 'rgba(168, 55, 42, 0.24)', 'rgba(168, 55, 42, 0.34)');
   const backTex = new THREE.CanvasTexture(back);
   backTex.colorSpace = THREE.SRGBColorSpace;
-  backTex.anisotropy = 8;
+  backTex.anisotropy = maxAniso;
 
   return {
     top: sliceTex(0),
@@ -675,8 +676,13 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
   } catch {
     return null;
   }
-  renderer.setPixelRatio(Math.min(2.5, window.devicePixelRatio || 1));
-  const maxAniso = renderer.capabilities?.getMaxAnisotropy?.() || 16;
+  const quality = detectRenderQuality({
+    maxTextureSize: renderer.capabilities?.maxTextureSize || 4096,
+    gpuRenderer: gpuRendererFromGL(renderer.getContext()),
+  });
+  if (canvas?.dataset) canvas.dataset.quality = quality.tier;
+  renderer.setPixelRatio(Math.min(quality.envelopePixelRatio, window.devicePixelRatio || 1));
+  const maxAniso = Math.min(quality.anisotropy, renderer.capabilities?.getMaxAnisotropy?.() || quality.anisotropy);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.06;
@@ -695,7 +701,7 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
   const keyLight = new THREE.DirectionalLight(0xfff5e4, 1.65);
   keyLight.position.set(-1.9, 3.2, 5.6);
   keyLight.castShadow = true;
-  keyLight.shadow.mapSize.set(1024, 1024);
+  keyLight.shadow.mapSize.set(quality.envelopeShadowMap, quality.envelopeShadowMap);
   keyLight.shadow.radius = 8.5;
   keyLight.shadow.bias = -0.0005;
   keyLight.shadow.camera.near = 1;
@@ -764,7 +770,7 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
   const { colorTex: waxColorTex, bumpTex: waxBumpTex } = createWaxSealMaps();
 
   const initial = getCopy();
-  let frontTex = createEnvelopeFrontTexture(initial.coupon, initial.language, maxAniso);
+  let frontTex = createEnvelopeFrontTexture(initial.coupon, initial.language, maxAniso, quality.envelopeTextureScale);
   let letterTex = null; // Built lazily on envelope hover/click so scroll & startup never upload 46MB of hidden 3K textures!
 
   // Master interactive envelope rig
@@ -938,7 +944,7 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
   const ensureLetterTextures = () => {
     if (letterTex) return;
     const cur = getCopy();
-    letterTex = createLetterTextures(cur.coupon, cur.about, cur.language, maxAniso);
+    letterTex = createLetterTextures(cur.coupon, cur.about, cur.language, maxAniso, quality.envelopeTextureScale);
     topMats.inner.map = letterTex.top; topMats.inner.needsUpdate = true;
     midMats.inner.map = letterTex.mid; midMats.inner.needsUpdate = true;
     botMats.inner.map = letterTex.bot; botMats.inner.needsUpdate = true;
@@ -1318,14 +1324,14 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
     warmUp,
     refreshLanguage() {
       const next = getCopy();
-      const newFront = createEnvelopeFrontTexture(next.coupon, next.language, maxAniso);
+      const newFront = createEnvelopeFrontTexture(next.coupon, next.language, maxAniso, quality.envelopeTextureScale);
       frontFaceMat.map = newFront;
       frontFaceMat.needsUpdate = true;
       frontTex.dispose();
       frontTex = newFront;
 
       if (letterTex) {
-        const nextLetter = createLetterTextures(next.coupon, next.about, next.language, maxAniso);
+        const nextLetter = createLetterTextures(next.coupon, next.about, next.language, maxAniso, quality.envelopeTextureScale);
         topMats.inner.map = nextLetter.top; topMats.inner.needsUpdate = true;
         midMats.inner.map = nextLetter.mid; midMats.inner.needsUpdate = true;
         botMats.inner.map = nextLetter.bot; botMats.inner.needsUpdate = true;
