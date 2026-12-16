@@ -1,5 +1,6 @@
 import * as THREE from '../vendor/three.module.js';
 import { createCanvas, valueNoise } from './textures.mjs';
+import { SERIF } from './type.mjs';
 
 // Sculptural 1984 Classic Macintosh 128K + M0110 Mechanical Keyboard + Coiled
 // Helical Cord + M0100 Single-Button Mouse, built with beveled industrial-design
@@ -514,7 +515,7 @@ export function createMacintoshStation(screenTexture) {
   fCtx.fillText('WORK REEL  ·  WH-84', 18, 29);
   // Crisp dark-ink archival index lines & imprint
   fCtx.fillStyle = '#181412';
-  fCtx.font = 'italic 700 34px Georgia, serif';
+  fCtx.font = `italic 700 34px ${SERIF}`;
   fCtx.fillText('Wang Hao', 18, 96);
   fCtx.fillStyle = '#2c2520';
   fCtx.font = '700 16px Menlo, monospace';

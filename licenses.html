@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>字体与开源许可 — WANG HAO</title>
+    <meta name="theme-color" content="#09080c">
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg?v=7">
+    <link rel="stylesheet" href="./styles.css?v=crt-stage-141">
+    <style>
+      .license-page { min-height: 100vh; background: radial-gradient(ellipse at 64% 18%, #15121c 0%, #09080d 52%, #060608 100%); }
+      .license-main { width: min(820px, calc(100% - 44px)); margin: 0 auto; padding: clamp(40px, 7vh, 72px) 0 84px; }
+      .license-back { display: inline-flex; align-items: center; gap: 8px; margin-bottom: clamp(26px, 4vh, 38px); font-size: 13px; letter-spacing: 0.08em; color: var(--accent); border-bottom: 1px solid rgba(240, 168, 136, 0.35); padding-bottom: 2px; }
+      .license-main h1 { font-size: clamp(34px, 5vw, 52px); font-weight: 400; line-height: 1.08; letter-spacing: -0.01em; color: var(--paper-bright); margin-bottom: 14px; }
+      .license-lede { font-size: 15.5px; line-height: 1.72; color: var(--muted); max-width: 44em; }
+      .license-main h2 { margin: 34px 0 10px; font-size: 20px; font-weight: 400; line-height: 1.25; color: #f7e5d2; }
+      .license-main p, .license-main li { font-size: 15px; line-height: 1.72; color: var(--muted); }
+      .license-main ul { margin: 0; padding-left: 1.2em; display: grid; gap: 8px; }
+      .license-main strong { font-weight: 500; color: var(--paper); }
+      .license-main a { color: var(--accent); border-bottom: 1px solid rgba(240, 168, 136, 0.35); padding-bottom: 1px; }
+      .license-main code { font-family: "SFMono-Regular", Menlo, monospace; font-size: 0.88em; color: #f3e4d0; }
+      .source-panel { margin: 16px 0 14px; padding: 18px 20px; display: grid; gap: 12px; justify-items: start; border: 1px solid var(--line); border-radius: 6px; background: rgba(243, 237, 226, 0.035); }
+      .source-status { font-size: 14px; color: var(--paper); }
+      #font-source-toggle { font: 400 14px/1 var(--serif); padding: 10px 16px; border: 1px solid rgba(243, 237, 226, 0.32); border-radius: 3px; background: transparent; color: var(--paper-bright); cursor: pointer; transition: color 0.2s ease, border-color 0.2s ease; }
+      #font-source-toggle:hover { color: var(--accent); border-color: var(--accent); }
+    </style>
+  </head>
+  <body class="license-page">
+    <main class="license-main">
+      <a class="license-back" href="./index.html">← 返回首页</a>
+      <h1>字体与开源许可</h1>
+      <p class="license-lede">本站所有模型、贴图与 3D 场景均由本项目代码生成，不包含第三方模型或贴图。下面列出页面使用到的字体与运行时代码及对应许可。如无特别说明，页面文案与界面语言以中文为准。</p>
+
+      <h2>中文字体</h2>
+      <ul>
+        <li><strong>霞鹜新致宋 / LXGW Neo ZhiSong</strong>（页面正文、标题以及 3D 场景里的中文衬线）：本站使用按当前页面用字裁剪的 WOFF2 子集，基于 <a href="https://github.com/lxgw/LxgwNeoZhiSong">LXGW Neo ZhiSong</a> 衍生，依照 <a href="https://opensource.org/licenses/ipa">IPA Font License 1.0</a> 授权。许可全文见 <a href="./fonts/LICENSE-LXGWNeoZhiSong.txt">fonts/LICENSE-LXGWNeoZhiSong.txt</a>。</li>
+        <li><strong>等距更纱黑体 / Sarasa Mono SC</strong>（开机画面、软盘弹出提示与铭牌 OLED 小屏里的机器提示中文）：基于 <a href="https://github.com/be5invis/Sarasa-Gothic">Sarasa Gothic</a>，依照 SIL Open Font License 1.1 授权。许可全文见 <a href="./fonts/OFL-SarasaGothic.txt">fonts/OFL-SarasaGothic.txt</a>。</li>
+      </ul>
+
+      <h2>恢复 IPA 原始字体</h2>
+      <p>霞鹜新致宋衍生自 IPA 的 IPAexMincho / IPAmjMincho。依照 IPA Font License 1.0，你可以随时选择改回 IPA 原始授权字体。下面这个开关只保存在本机浏览器（<code>landing-font-source</code>），不会上传或影响其他设备。</p>
+      <div class="source-panel">
+        <span class="source-status" id="font-source-status">当前：内置霞鹜新致宋子集（LXGW Neo ZhiSong）</span>
+        <button type="button" id="font-source-toggle">切换到本机 IPA 原始字体</button>
+      </div>
+      <p>切换到本机 IPA 字体后，页面会改用你系统中安装的 IPAexMincho / IPAmjMincho；如尚未安装，可从 <a href="https://moji.or.jp/ipafont/ipafontdownload/">IPA 字体官方下载页</a> 获取。也可以不依赖本站开关，在浏览器里安装 Stylus 等自定义样式扩展，把页面字体 <code>LXGW Neo ZhiSong</code> 覆盖为 <code>IPAexMincho</code> / <code>IPAmjMincho</code> 后刷新页面。</p>
+
+      <h2>西文与等宽字体</h2>
+      <ul>
+        <li><strong>STIX Two Text</strong>（英文与数字的主衬线字体）：SIL Open Font License 1.1，许可全文见 <a href="./fonts/OFL-STIXTwoText.txt">fonts/OFL-STIXTwoText.txt</a>。</li>
+        <li><strong>VT323</strong>（CRT、开机画面和铭牌的等宽读数）：SIL Open Font License 1.1，许可全文见 <a href="./fonts/OFL-VT323.txt">fonts/OFL-VT323.txt</a>。</li>
+      </ul>
+
+      <h2>运行时</h2>
+      <p>Three.js r169 使用 MIT 许可，许可文件在 <code>vendor/THREE-LICENSE.txt</code>。</p>
+    </main>
+    <script>
+      (function () {
+        var key = 'landing-font-source';
+        function current() {
+          try { return localStorage.getItem(key) === 'ipa' ? 'ipa' : 'bundled'; } catch (e) { return 'bundled'; }
+        }
+        var status = document.getElementById('font-source-status');
+        var button = document.getElementById('font-source-toggle');
+        function render() {
+          var mode = current();
+          if (status) {
+            status.textContent = mode === 'ipa'
+              ? '当前：本机 IPA 原始字体（IPAexMincho / IPAmjMincho）'
+              : '当前：内置霞鹜新致宋子集（LXGW Neo ZhiSong）';
+          }
+          if (button) {
+            button.textContent = mode === 'ipa'
+              ? '切换回内置霞鹜新致宋'
+              : '切换到本机 IPA 原始字体';
+          }
+        }
+        if (button) {
+          button.addEventListener('click', function () {
+            try { localStorage.setItem(key, current() === 'ipa' ? 'bundled' : 'ipa'); } catch (e) {}
+            render();
+          });
+        }
+        render();
+      })();
+    </script>
+  </body>
+</html>

@@ -1,7 +1,7 @@
 // Mixed CJK / Latin / symbol text layout for Canvas 2D plaque textures.
 // With textBaseline = 'middle', Canvas places each fallback font using its own
 // em metrics, so Latin letters, digits and parentheses can sit 1–2px higher
-// than Songti / PingFang Chinese glyphs on the same baseline. These helpers
+// than Chinese glyphs from LXGW Neo ZhiSong / Songti / PingFang on the same baseline. These helpers
 // split mixed runs, measure actual ink bounds and align their optical centers.
 
 export function splitMixedScriptRuns(text) {

@@ -10,9 +10,14 @@
     <link rel="icon" type="image/svg+xml" href="./favicon.svg?v=7">
     <link rel="preload" as="font" type="font/woff2" href="./fonts/stix-two-text-latin.woff2" crossorigin>
     <link rel="preload" as="font" type="font/woff2" href="./fonts/stix-two-text-italic-latin.woff2" crossorigin>
+    <link rel="preload" as="font" type="font/woff2" href="./fonts/lxgw-neo-zhisong-400.woff2" crossorigin>
+    <link rel="preload" as="font" type="font/woff2" href="./fonts/sarasa-mono-sc-400.woff2" crossorigin>
     <link rel="modulepreload" href="./vendor/three.module.js">
     <link rel="modulepreload" href="./scene/stage.mjs?v=crt-stage-141">
-    <script>if(!window.matchMedia||!window.matchMedia('(prefers-reduced-motion: reduce)').matches){document.documentElement.classList.add('is-booting');}</script>
+    <script>
+      if (!window.matchMedia || !window.matchMedia('(prefers-reduced-motion: reduce)').matches) document.documentElement.classList.add('is-booting');
+      try { if (localStorage.getItem('landing-font-source') === 'ipa') document.documentElement.dataset.fontSource = 'ipa'; } catch (e) {}
+    </script>
     <link rel="stylesheet" href="./styles.css?v=crt-stage-141">
     <meta property="og:type" content="website">
     <meta property="og:title" content="Wang Hao — AI Engineer">
@@ -534,6 +539,7 @@
           <span class="footer-brand-name">WANG HAO</span>
         </div>
         <span class="footer-meta">© <span data-year>2026</span> WANG HAO · REDHEARTSECRETMAN.TOP</span>
+        <a class="footer-license" href="./licenses.html" data-copy="footer.license">字体许可</a>
       </div>
 
       <div class="footer-return">

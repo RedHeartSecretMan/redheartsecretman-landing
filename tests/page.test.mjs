@@ -108,14 +108,46 @@ test('the stage renders the Classic Macintosh workstation with live project reel
 });
 
 test('fonts are self-hosted with their licences', () => {
-  for (const face of ['stix-two-text-latin', 'stix-two-text-italic-latin', 'vt323-latin']) {
+  for (const face of [
+    'stix-two-text-latin',
+    'stix-two-text-italic-latin',
+    'vt323-latin',
+    'lxgw-neo-zhisong-400',
+    'sarasa-mono-sc-400',
+  ]) {
     assert.match(styles, new RegExp(`fonts/${face}\\.woff2`));
     assert.ok(statSync(new URL(`../fonts/${face}.woff2`, import.meta.url)).size > 2000);
   }
-  for (const licence of ['OFL-STIXTwoText.txt', 'OFL-VT323.txt']) {
+  for (const licence of ['OFL-STIXTwoText.txt', 'OFL-VT323.txt', 'OFL-SarasaGothic.txt']) {
     assert.match(read(`fonts/${licence}`), /SIL Open Font License/);
   }
-  assert.doesNotMatch(styles, /fonts\.googleapis\.com/);
+  assert.match(read('fonts/LICENSE-LXGWNeoZhiSong.txt'), /IPA Font License/);
+  assert.doesNotMatch(styles, /fonts\.googleapis\.com|Noto/);
+  assert.match(styles, /@font-face\s*\{[\s\S]*?font-family: 'LXGW Neo ZhiSong'[\s\S]*?font-weight: 400[\s\S]*?lxgw-neo-zhisong-400\.woff2/);
+  assert.match(styles, /@font-face\s*\{[\s\S]*?font-family: 'Sarasa Mono SC'[\s\S]*?font-weight: 400[\s\S]*?sarasa-mono-sc-400\.woff2/);
+  assert.match(styles, /--serif:[^;]*'LXGW Neo ZhiSong'/);
+  assert.match(styles, /html\[data-font-source='ipa'\][\s\S]*?IPAexMincho[\s\S]*?IPAmjMincho/);
+  for (const face of ['lxgw-neo-zhisong-400', 'sarasa-mono-sc-400']) {
+    assert.match(read('index.html'), new RegExp(`rel="preload"[^>]*${face}\\.woff2`));
+  }
+  const type = read('scene/type.mjs');
+  assert.match(type, /LXGW Neo ZhiSong/);
+  assert.match(type, /Sarasa Mono SC/);
+  assert.match(type, /export const MACHINE/);
+  assert.match(type, /CJK_FONT_FACES/);
+  assert.match(type, /landing-font-source/);
+  for (const file of ['scene/cards.mjs', 'scene/paper-envelope.mjs', 'scene/metal-plaque.mjs', 'scene/macintosh.mjs', 'scene/stage.mjs']) {
+    assert.match(read(file), /from '\.\/type\.mjs'/);
+  }
+  assert.match(read('scene/cards.mjs'), /lineZh[\s\S]*?family: SERIF/);
+  assert.match(read('scene/stage.mjs'), /MACHINE/);
+  assert.match(read('scene/metal-plaque.mjs'), /MACHINE/);
+  assert.match(read('redirect.js'), /await ensureDisplayFonts\(\)/);
+  assert.match(read('redirect.js'), /LXGW Neo ZhiSong/);
+  assert.match(read('redirect.js'), /Sarasa Mono SC/);
+  assert.match(read('licenses.html'), /IPA Font License 1.0/);
+  assert.match(read('licenses.html'), /landing-font-source/);
+  assert.match(read('index.html'), /href="\.\/licenses\.html"/);
 });
 
 test('the page stays readable without WebGL and hides stage-painted copy with it', () => {
@@ -132,5 +164,5 @@ test('deployment publishes every runtime directory the page imports', () => {
   for (const directory of ['vendor', 'scene', 'fonts']) {
     assert.match(workflow, new RegExp(`cp -R [^\\n]*\\b${directory}\\b`));
   }
-  assert.match(workflow, /cp index\.html styles\.css redirect\.js favicon\.svg/);
+  assert.match(workflow, /cp index\.html styles\.css redirect\.js favicon\.svg licenses\.html/);
 });

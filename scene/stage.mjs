@@ -12,7 +12,7 @@ import {
   paintGradient,
   paintSprockets,
 } from './textures.mjs';
-import { MONO, SERIF, fitStack, loadFonts } from './type.mjs';
+import { MACHINE, MONO, SERIF, fitStack, loadFonts } from './type.mjs';
 import { detectRenderQuality, gpuRendererFromGL } from './quality.mjs';
 import { clamp01, coverDistance, damp, easeInOutCubic, lerp, smoothstep } from './timeline.mjs';
 
@@ -822,12 +822,12 @@ function paintBoot(canvas, language, progress) {
   context.font = `italic 500 ${Math.round(height * 0.088)}px ${SERIF}`;
   context.fillText('WANG HAO', width / 2, height * 0.44);
 
-  // Match optical height and weight between VT323 Latin, the version label, and Songti CJK
+  // Match optical height and weight between VT323 Latin, the version label, and CJK serif
   context.fillStyle = 'rgba(232, 224, 218, 0.82)';
   const prefix = 'MACINTOSH WH-84  //  ';
   const suffix = language === 'zh' ? '信号同步中' : 'SIGNAL LOCK';
   const monoFont = `${Math.round(height * 0.038)}px ${MONO}`;
-  const cjkFont = `500 ${Math.round(height * 0.0285)}px "Songti SC", "STSong", "Noto Serif SC", serif`;
+  const cjkFont = `400 ${Math.round(height * 0.0285)}px ${MACHINE}`;
   context.textAlign = 'left';
   context.font = monoFont;
   const wPrefix = context.measureText(prefix).width;
@@ -838,7 +838,7 @@ function paintBoot(canvas, language, progress) {
   context.font = monoFont;
   context.fillText(prefix, startX, subY);
   context.font = language === 'zh' ? cjkFont : monoFont;
-  context.fillText(suffix, startX + wPrefix, language === 'zh' ? subY - 1 : subY);
+  context.fillText(suffix, startX + wPrefix, subY);
 
   const barWidth = width * 0.34;
   const barX = (width - barWidth) / 2;
@@ -928,7 +928,7 @@ function paintInsertDisk(canvas, language, time) {
 
   context.fillStyle = 'rgba(232, 224, 214, 0.78)';
   if (language === 'zh') {
-    context.font = `500 ${Math.round(height * 0.044)}px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif`;
+    context.font = `400 ${Math.round(height * 0.044)}px ${MACHINE}`;
     context.fillText('点击弹出软盘重新载入', cx, height * 0.75);
   } else {
     context.font = `${Math.round(height * 0.048)}px ${MONO}`;

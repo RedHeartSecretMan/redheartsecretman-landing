@@ -11,6 +11,7 @@
 
 import * as THREE from '../vendor/three.module.js';
 import { detectRenderQuality, gpuRendererFromGL } from './quality.mjs';
+import { SERIF } from './type.mjs';
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const smoothC2 = (s, a, b) => {
@@ -388,7 +389,7 @@ function createEnvelopeFrontTexture(copy, lang, maxAniso = 16, textureScale = 1)
 
   // Bottom-left crisp archival addressing block (unified letterpress serif!)
   const serif = lang === 'zh'
-    ? '"STIX Two Text", "Songti SC", "STSong", "Noto Serif SC", serif'
+    ? SERIF
     : '"STIX Two Text", Georgia, serif';
 
   ctx.textBaseline = 'alphabetic';
@@ -446,7 +447,7 @@ function createLetterTextures(copy, aboutCopy, lang, maxAniso = 16, textureScale
   const h = 1080;
   const scale = 1.5 * textureScale; // tier-scaled letterpress sheet resolution
   const serif = lang === 'zh'
-    ? '"STIX Two Text", "Songti SC", "STSong", "Noto Serif SC", serif'
+    ? SERIF
     : '"STIX Two Text", Georgia, serif';
 
   // Build 3 crisp leaf textures (top, mid, bot) from one unified full-sheet artwork!

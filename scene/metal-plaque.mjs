@@ -13,6 +13,7 @@ import * as THREE from '../vendor/three.module.js';
 import { detectRenderQuality, gpuRendererFromGL } from './quality.mjs';
 import { createPlaqueCord } from './plaque-cord.mjs';
 import { measureMixedLayout, paintMixedLayout } from './plaque-text-layout.mjs';
+import { MACHINE, SERIF } from './type.mjs';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
@@ -578,7 +579,7 @@ function createFrontFacePainter({ textureScale = 1, anisotropy = 12 } = {}) {
   };
 
   const SERIF_EN = '"STIX Two Text", Georgia, serif';
-  const SERIF_BI = '"STIX Two Text", "Songti SC", "STSong", "Noto Serif SC", Georgia, serif';
+  const SERIF_BI = SERIF;
 
   const paint = ({ clockText, cityText, noteText, lang, emailHover, glowCore, glowHalo }) => {
     dctx.drawImage(baseCanvas, 0, 0, w, h);
@@ -806,7 +807,7 @@ function createFrontFacePainter({ textureScale = 1, anisotropy = 12 } = {}) {
     ectx.fillRect(lx, ly, lineW, lh);
     ectx.restore();
 
-    // Concise specialty smoked-acrylic inlay below email: crisp Songti/STIX serif, generous tracking, luminous clarity & ZERO stroke bloat!
+    // Concise specialty smoked-acrylic inlay below email: crisp serif with generous tracking.
     inlayAcrylicText(noteText, w * 0.5, 622, lang === 'zh' ? `400 40px ${SERIF_BI}` : `400 39px ${SERIF_EN}`, {
       align: 'center',
       tracking: lang === 'zh' ? '3.8px' : '1.2px',
@@ -963,7 +964,7 @@ function createAsciiScreenPainter({ textureScale = 1, anisotropy = 12 } = {}) {
     ctx.textAlign = 'center';
     ctx.globalAlpha = 1.0;
     ctx.font = lang === 'zh'
-      ? '500 37px "SFMono-Regular", Menlo, "Songti SC", "PingFang SC", monospace'
+      ? `400 37px ${MACHINE}`
       : '400 46px "VT323", "SFMono-Regular", Menlo, monospace';
     const msgDisplay = `${shown}${cursorOn ? ' ▋' : '  '}`;
     const msgLayout = measureMixedLayout(ctx, msgDisplay, w * 0.51, h * 0.52, 'center', 'center');

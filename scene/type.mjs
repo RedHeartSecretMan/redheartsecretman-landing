@@ -1,8 +1,24 @@
 // Text painted onto high-DPI canvases so the WebGL stage can show razor-sharp
 // editorial serif letterforms with controlled optical phosphor halation.
-export const SERIF = '"STIX Two Text", "Songti SC", "Noto Serif SC", Georgia, serif';
+// Centralized stacks keep CSS/Canvas glyphs and the IPA fallback switch aligned.
+const ipaFontSource = (() => {
+  try {
+    return typeof window !== 'undefined'
+      && typeof window.localStorage !== 'undefined'
+      && window.localStorage.getItem('landing-font-source') === 'ipa';
+  } catch {
+    return false;
+  }
+})();
+
+const SERIF_CJK = ipaFontSource
+  ? '"IPAexMincho", "IPAmjMincho"'
+  : '"LXGW Neo ZhiSong"';
+
+export const SERIF = `"STIX Two Text", ${SERIF_CJK}, "Songti SC", "Source Han Serif SC", Georgia, serif`;
 export const SANS = '"Helvetica Neue", "PingFang SC", Arial, sans-serif';
 export const MONO = '"VT323", "SFMono-Regular", Menlo, monospace';
+export const MACHINE = '"Sarasa Mono SC", "SFMono-Regular", Menlo, monospace';
 
 export const FONT_FACES = [
   `400 64px ${SERIF}`,
@@ -11,9 +27,17 @@ export const FONT_FACES = [
   `400 64px ${MONO}`,
 ];
 
+const CJK_FONT_FACES = [
+  ...(ipaFontSource ? [] : [['400 64px "LXGW Neo ZhiSong"', '王昊上海欢迎']]),
+  ['400 64px "Sarasa Mono SC"', '信号同步中点击弹出软盘重新载入'],
+];
+
 export async function loadFonts() {
   if (!document.fonts?.load) return;
-  await Promise.all(FONT_FACES.map((face) => document.fonts.load(face).catch(() => {})));
+  await Promise.all([
+    ...FONT_FACES.map((face) => document.fonts.load(face).catch(() => {})),
+    ...CJK_FONT_FACES.map(([face, text]) => document.fonts.load(face, text).catch(() => {})),
+  ]);
 }
 
 const font = (line) => `${line.style ?? 'normal'} ${line.weight ?? 400} ${line.size}px ${line.family ?? SERIF}`;

@@ -1,4 +1,5 @@
 import { createCanvas } from './textures.mjs';
+import { MONO, SANS, SERIF } from './type.mjs';
 
 // Full-bleed True 4K Ultra-HD dark luminous cinema film-frame artwork (3840x2400 backing
 // super-sampled 3.0x on a 1280x800 logical artboard for tack-sharp 4K large-screen clarity!).
@@ -6,10 +7,6 @@ const BASE_WIDTH = 1280;
 const BASE_HEIGHT = 800;
 export const CARD_WIDTH = 3840;
 export const CARD_HEIGHT = 2400;
-
-const SERIF = '"STIX Two Text", "Songti SC", Georgia, serif';
-const SANS = '"Helvetica Neue", "PingFang SC", Arial, sans-serif';
-const MONO = '"VT323", "SFMono-Regular", Menlo, monospace';
 
 const roundRect = (context, x, y, width, height, radius) => {
   context.beginPath();
@@ -721,9 +718,9 @@ function drawSubtitles(context, project, t) {
   context.fillStyle = 'rgba(248, 246, 255, 0.94)';
   context.font = `400 ${enSize}px ${SERIF}`;
   context.fillText(lineEn, cx, panelY + 338);
-  const zhSize = fitCanvasText(context, lineZh, { weight: 500, size: 28, family: SANS }, panelW - 96).size;
+  const zhSize = fitCanvasText(context, lineZh, { weight: 400, size: 28, family: SERIF }, panelW - 96).size;
   context.fillStyle = '#f2d394';
-  context.font = `500 ${zhSize}px ${SANS}`;
+  context.font = `400 ${zhSize}px ${SERIF}`;
   context.fillText(lineZh, cx, panelY + 394);
   context.textAlign = 'left';
 

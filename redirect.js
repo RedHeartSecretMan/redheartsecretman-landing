@@ -98,7 +98,7 @@
         locationLabel: 'Based in',
         location: 'Shanghai, China',
       },
-      footer: { top: 'Back to top', seal: 'MODEL SYSTEMS \u00b7 VERIFIABLE AI' },
+      footer: { top: 'Back to top', seal: 'MODEL SYSTEMS \u00b7 VERIFIABLE AI', license: 'Licences' },
       langLabel: '\u4e2d\u6587',
       title: 'Wang Hao \u2014 AI Engineer',
       description: 'Wang Hao \u2014 model application testing, inference systems, vision algorithms and reproducible AI tools.',
@@ -146,7 +146,7 @@
         locationLabel: '\u5e38\u9a7b\u57ce\u5e02',
         location: '\u4e2d\u56fd \u00b7 \u4e0a\u6d77',
       },
-      footer: { top: '\u56de\u5230\u9876\u90e8', seal: '\u6a21\u578b\u7cfb\u7edf \u00b7 \u53ef\u9a8c\u8bc1 AI' },
+      footer: { top: '\u56de\u5230\u9876\u90e8', seal: '\u6a21\u578b\u7cfb\u7edf \u00b7 \u53ef\u9a8c\u8bc1 AI', license: '\u5b57\u4f53\u8bb8\u53ef' },
       langLabel: 'EN',
       title: '\u738b\u660a \u2014 AI \u5de5\u7a0b\u5e08',
       description: '\u738b\u660a\u7684\u4e2a\u4eba\u4e3b\u9875\uff1a\u6a21\u578b\u5e94\u7528\u6d4b\u8bd5\u5f00\u53d1\u3001\u63a8\u7406\u7cfb\u7edf\u3001\u89c6\u89c9\u7b97\u6cd5\u4e0e\u53ef\u590d\u73b0\u7684 AI \u5de5\u5177\u3002',
@@ -1211,6 +1211,20 @@
     } catch { /* fallback remains active */ }
   };
 
+  // Wait for the local display faces before scenes paint their first canvas textures.
+  const ensureDisplayFonts = async () => {
+    if (!document.fonts?.load) return;
+    try {
+      const ipaFont = document.documentElement.dataset.fontSource === 'ipa';
+      await Promise.all([
+        document.fonts.load('400 64px "STIX Two Text"', 'WANG HAO'),
+        document.fonts.load('italic 400 64px "STIX Two Text"', 'WANG HAO'),
+        ...(ipaFont ? [] : [document.fonts.load('400 64px "LXGW Neo ZhiSong"', '王昊上海欢迎')]),
+        document.fonts.load('400 64px "Sarasa Mono SC"', '信号同步中点击弹出软盘重新载入'),
+      ]);
+    } catch { /* fall back to system fonts */ }
+  };
+
   // --- Real Three.js PBR 3D Paper Envelope & Unfolding Letter Experience ---
   const startPaperEnvelope = async () => {
     const hostLink = query('[data-dossier-envelope]');
@@ -1218,6 +1232,7 @@
     const theater = query('[data-dossier-theater]');
     if (!hostLink || !envelopeCanvas) return;
     try {
+      await ensureDisplayFonts();
       const { initPaperEnvelope } = await import('./scene/paper-envelope.mjs?v=crt-stage-141');
       paperEnvelope = initPaperEnvelope({
         hostLink,
@@ -1601,6 +1616,7 @@
     const metalSlot = query('[data-metal-slot]');
     if (!contactSection || !metalCanvas) return;
     try {
+      await ensureDisplayFonts();
       const { initMetalPlaque } = await import('./scene/metal-plaque.mjs?v=crt-stage-141');
       metalPlaque = initMetalPlaque({
         section: contactSection,
