@@ -11,9 +11,9 @@
     <link rel="preload" as="font" type="font/woff2" href="./fonts/stix-two-text-latin.woff2" crossorigin>
     <link rel="preload" as="font" type="font/woff2" href="./fonts/stix-two-text-italic-latin.woff2" crossorigin>
     <link rel="modulepreload" href="./vendor/three.module.js">
-    <link rel="modulepreload" href="./scene/stage.mjs?v=crt-stage-97">
+    <link rel="modulepreload" href="./scene/stage.mjs?v=crt-stage-141">
     <script>if(!window.matchMedia||!window.matchMedia('(prefers-reduced-motion: reduce)').matches){document.documentElement.classList.add('is-booting');}</script>
-    <link rel="stylesheet" href="./styles.css?v=crt-stage-97">
+    <link rel="stylesheet" href="./styles.css?v=crt-stage-141">
     <meta property="og:type" content="website">
     <meta property="og:title" content="Wang Hao — AI Engineer">
     <meta property="og:description" content="把模型能力变成可测试、可解释、可交付的系统。">
@@ -64,7 +64,7 @@
           <h1 id="hero-title" data-copy-html="hero.title">Make<br><em>intelligence</em><br>usable<span class="period">.</span></h1>
         </div>
         <div class="hero-cue stage-copy">
-          <p class="hero-note" data-copy="hero.note">Scroll to inspect my work</p>
+          <p class="hero-note" data-copy="hero.note">Welcome to my personal site</p>
         </div>
       </section>
 
@@ -103,7 +103,7 @@
           <div class="folio-sheet--ivory">
             <div class="about-inner">
           <div class="about-title-block" data-reveal>
-            <h2 id="about-title" data-silk-headline data-copy-html="about.title">Making digital work<br><em>more inspectable.</em></h2>
+            <h2 id="about-title" data-silk-headline data-copy-html="about.title">Making systems<br><em>hold up to inspection.</em></h2>
           </div>
 
           <p class="about-lead" data-reveal data-copy="about.p1">我是王昊，一名 AI 应用测试工程师。我在模型、基础设施和使用者之间工作，让复杂的 AI 系统能被运行、被解释，也能在下一次迭代中被重新验证。</p>
@@ -189,21 +189,21 @@
                 <stop offset="100%" stop-color="#090a0e"/>
               </linearGradient>
 
-              <!-- Warm brushed champagne-brass torsion spring coils -->
-              <linearGradient id="clip-brass-coil" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="#7a5e39"/>
-                <stop offset="36%" stop-color="#e8cc9e"/>
-                <stop offset="58%" stop-color="#b9925c"/>
-                <stop offset="100%" stop-color="#4e3920"/>
+              <!-- Restrained brushed-steel torsion spring coils -->
+              <linearGradient id="clip-steel-coil" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#3c404b"/>
+                <stop offset="36%" stop-color="#8e95a4"/>
+                <stop offset="58%" stop-color="#69707e"/>
+                <stop offset="100%" stop-color="#292c34"/>
               </linearGradient>
 
-              <!-- Warm champagne-gold inlaid index bar -->
-              <linearGradient id="clip-gold-inlay" x1="138" y1="0" x2="182" y2="0" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#9c7d52"/>
-                <stop offset="32%" stop-color="#e8cfa2"/>
-                <stop offset="52%" stop-color="#fff0d4"/>
-                <stop offset="74%" stop-color="#cfa974"/>
-                <stop offset="100%" stop-color="#876942"/>
+              <!-- Restrained satin-steel inlaid index bar -->
+              <linearGradient id="clip-steel-inlay" x1="138" y1="0" x2="182" y2="0" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#515763"/>
+                <stop offset="32%" stop-color="#9299a7"/>
+                <stop offset="52%" stop-color="#b8bfcd"/>
+                <stop offset="74%" stop-color="#7a818f"/>
+                <stop offset="100%" stop-color="#4a4f5b"/>
               </linearGradient>
 
               <!-- Sculpted upper clamping jaw -->
@@ -254,21 +254,41 @@
                 <stop offset="100%" stop-color="#20232b"/>
               </linearGradient>
 
-              <!-- Physical contact shadows -->
-              <filter id="clip-shadow-up" x="-12%" y="-30%" width="124%" height="165%">
-                <feDropShadow dx="0" dy="-1.8" stdDeviation="2.0" flood-color="#20130a" flood-opacity="0.48"/>
-                <feDropShadow dx="0" dy="2.8" stdDeviation="2.3" flood-color="#060508" flood-opacity="0.62"/>
-              </filter>
-              <filter id="clip-shadow-dn" x="-12%" y="-25%" width="124%" height="170%">
-                <feDropShadow dx="0" dy="3.4" stdDeviation="3.2" flood-color="#000000" flood-opacity="0.84"/>
-              </filter>
-              <filter id="clip-shadow-base" x="-10%" y="-25%" width="120%" height="150%">
-                <feDropShadow dx="0" dy="2.2" stdDeviation="2.6" flood-color="#000000" flood-opacity="0.74"/>
-              </filter>
+              <!-- CNC-milled brushed steel sheen for the micro inlaid Tiger-'王' crest -->
+              <linearGradient id="clip-crest-metal" x1="8" y1="0" x2="56" y2="0" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#ccd3e0"/>
+                <stop offset="30%" stop-color="#9aa2b1"/>
+                <stop offset="56%" stop-color="#6d7483"/>
+                <stop offset="80%" stop-color="#9aa2b1"/>
+                <stop offset="100%" stop-color="#535968"/>
+              </linearGradient>
+              <g id="clip-crest-glyph">
+                <polygon points="11,10 22,15.5 20,22 12.5,24.5 15.5,18"/>
+                <polygon points="53,10 42,15.5 44,22 51.5,24.5 48.5,18"/>
+                <polygon points="11,27.5 18,29.5 16,35.5 21.5,41.5 28.5,52 28.5,56 16.5,44.5 12.5,37 15,33.5"/>
+                <polygon points="53,27.5 46,29.5 48,35.5 42.5,41.5 35.5,52 35.5,56 47.5,44.5 51.5,37 49,33.5"/>
+                <path d="M24.5 14.5h15v3.2h-5.9v3.5h4.2v3h-4.2v3.6h6.4V31H24v-3.2h6.4v-3.6h-4.2v-3h4.2v-3.5h-5.9v-3.2Z"/>
+                <polygon points="19.5,33.2 29,36.2 26.8,39.4 20.8,36.8"/>
+                <polygon points="44.5,33.2 35,36.2 37.2,39.4 43.2,36.8"/>
+                <polygon points="32,40.4 37,44.4 32,51.2 27,44.4"/>
+              </g>
+
+              <!-- Soft radial contact shadows under the clamp jaws -->
+              <radialGradient id="clip-shadow-soft" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="#000000" stop-opacity="0.58"/>
+                <stop offset="52%" stop-color="#000000" stop-opacity="0.34"/>
+                <stop offset="82%" stop-color="#000000" stop-opacity="0.1"/>
+                <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+              </radialGradient>
             </defs>
+            <g class="clip-soft-shadows" aria-hidden="true">
+              <ellipse cx="160" cy="27" rx="102" ry="24" fill="url(#clip-shadow-soft)" opacity="0.72"/>
+              <ellipse cx="160" cy="68" rx="150" ry="17" fill="url(#clip-shadow-soft)" opacity="0.68"/>
+              <ellipse cx="160" cy="111" rx="100" ry="18" fill="url(#clip-shadow-soft)" opacity="0.82"/>
+            </g>
 
             <!-- 1. UPPER SCULPTED WAISTED-WING CLAMPING JAW (biting cleanly onto the ivory sheet) -->
-            <g filter="url(#clip-shadow-up)">
+            <g>
               <!-- Thin matte elastomer paper-cushioning pad barely peeking at the biting edge -->
               <path d="M84 5.4 Q160 2.0 236 5.4 L235 7.4 Q160 4.4 85 7.4 Z" fill="#131217"/>
               <!-- Sculpted curved-shoulder titanium jaw silhouette -->
@@ -283,24 +303,24 @@
               <path d="M95 14.1 Q160 11.7 225 14.1" stroke="rgba(255,250,242,0.22)" stroke-width="0.65" stroke-linecap="round"/>
               <path d="M103 17.4 Q160 15.5 217 17.4" stroke="rgba(7,8,12,0.56)" stroke-width="0.95" stroke-linecap="round"/>
               <path d="M103 18.4 Q160 16.5 217 18.4" stroke="rgba(255,250,242,0.18)" stroke-width="0.6" stroke-linecap="round"/>
-              <!-- Sculpted concave stadium thumb-scoop with inlaid champagne-gold index bar -->
+              <!-- Sculpted concave stadium thumb-scoop with inlaid steel index bar -->
               <rect x="116" y="23.5" width="88" height="11.5" rx="5.75" fill="url(#clip-scoop-up)" stroke="rgba(255,248,236,0.16)" stroke-width="0.7"/>
               <rect x="117.2" y="24.5" width="85.6" height="9.5" rx="4.75" stroke="rgba(0,0,0,0.55)" stroke-width="0.7"/>
-              <rect x="142" y="28.3" width="36" height="1.9" rx="0.95" fill="url(#clip-gold-inlay)"/>
+              <rect x="142" y="28.3" width="36" height="1.9" rx="0.95" fill="url(#clip-steel-inlay)"/>
             </g>
 
             <!-- 2. LOWER SCULPTED WAISTED-WING CLAMPING JAW (symmetric mirror, empty on Contact board) -->
-            <g filter="url(#clip-shadow-dn)">
+            <g>
               <path d="M64 86 C71 93 74 104 77 116 C79 122.5 82.5 125.6 88 126.2 Q160 129.2 232 126.2 C237.5 125.6 241 122.5 243 116 C246 104 249 93 256 86 Z" fill="url(#clip-jaw-dn)"/>
               <path d="M64 86 C71 93 74 104 77 116 C79 122.5 82.5 125.6 88 126.2 Q160 129.2 232 126.2 C237.5 125.6 241 122.5 243 116 C246 104 249 93 256 86 Z" fill="url(#clip-brush-grain)"/>
               <path d="M64 86 C71 93 74 104 77 116 C79 122.5 82.5 125.6 88 126.2 Q160 129.2 232 126.2 C237.5 125.6 241 122.5 243 116 C246 104 249 93 256 86 Z" fill="url(#clip-spec-sweep)"/>
               <!-- Crowned lower perimeter chamfer -->
               <path d="M88 125.6 Q160 128.6 232 125.6" stroke="rgba(235,240,252,0.34)" stroke-width="1.2" stroke-linecap="round"/>
               <path d="M65.2 86.6 C71.8 93.4 74.8 104 77.7 115.8 C79.6 122.0 83 125.0 88 125.6 Q160 128.6 232 125.6 C237 125.0 240.4 122.0 242.3 115.8 C245.2 104 248.2 93.4 254.8 86.6 Z" stroke="rgba(255,250,242,0.14)" stroke-width="0.75"/>
-              <!-- Sculpted concave stadium thumb-scoop with subtle muted gold inlay -->
+              <!-- Sculpted concave stadium thumb-scoop with subtle muted steel inlay -->
               <rect x="116" y="97.0" width="88" height="11.5" rx="5.75" fill="url(#clip-scoop-dn)" stroke="rgba(255,248,236,0.13)" stroke-width="0.7"/>
               <rect x="117.2" y="98.0" width="85.6" height="9.5" rx="4.75" stroke="rgba(0,0,0,0.60)" stroke-width="0.7"/>
-              <rect x="142" y="101.8" width="36" height="1.9" rx="0.95" fill="url(#clip-gold-inlay)" opacity="0.74"/>
+              <rect x="142" y="101.8" width="36" height="1.9" rx="0.95" fill="url(#clip-steel-inlay)" opacity="0.74"/>
               <!-- Mirrored arched micro-flutes -->
               <path d="M103 114.6 Q160 116.5 217 114.6" stroke="rgba(5,6,9,0.68)" stroke-width="0.95" stroke-linecap="round"/>
               <path d="M103 115.6 Q160 117.5 217 115.6" stroke="rgba(255,250,242,0.14)" stroke-width="0.6" stroke-linecap="round"/>
@@ -309,16 +329,19 @@
             </g>
 
             <!-- 3. CHAMFERED OCTAGONAL SPINE CHASSIS BRIDGE + TURNED HEX FASTENERS -->
-            <g filter="url(#clip-shadow-base)">
+            <g>
               <path d="M29 52.5 H291 L303 59.5 V72.5 L291 79.5 H29 L17 72.5 V59.5 Z" fill="url(#clip-chassis-metal)"/>
               <path d="M29 52.5 H291 L303 59.5 V72.5 L291 79.5 H29 L17 72.5 V59.5 Z" fill="url(#clip-brush-grain)"/>
               <path d="M29.4 53.1 H290.6 L302.3 59.9 V72.1 L290.6 78.9 H29.4 L17.7 72.1 V59.9 Z" stroke="rgba(255,250,242,0.16)" stroke-width="0.85"/>
-              <!-- Center spine alignment groove + subtle center diamond pip -->
+              <!-- Center spine alignment groove + micro-inlaid Tiger-'王' crest -->
               <line x1="62" y1="65.6" x2="148" y2="65.6" stroke="rgba(0,0,0,0.76)" stroke-width="1.05"/>
               <line x1="62" y1="66.7" x2="148" y2="66.7" stroke="rgba(255,250,242,0.09)" stroke-width="0.65"/>
               <line x1="172" y1="65.6" x2="258" y2="65.6" stroke="rgba(0,0,0,0.76)" stroke-width="1.05"/>
               <line x1="172" y1="66.7" x2="258" y2="66.7" stroke="rgba(255,250,242,0.09)" stroke-width="0.65"/>
-              <polygon points="160,62.4 164.5,66 160,69.6 155.5,66" fill="#2c303a" stroke="rgba(232,207,162,0.52)" stroke-width="0.8"/>
+              <g class="clip-crest" transform="translate(160 65.4)">
+                <use class="crest-shadow" href="#clip-crest-glyph" transform="translate(0.5 0.55) rotate(90) scale(0.23) translate(-32 -33)"/>
+                <use class="crest-metal" href="#clip-crest-glyph" transform="rotate(90) scale(0.23) translate(-32 -33)"/>
+              </g>
 
               <!-- Left & Right circular boss collars + countersunk CNC titanium hex-socket bolts -->
               <g>
@@ -334,51 +357,111 @@
               </g>
             </g>
 
-            <!-- 4. TWIN 3-KNUCKLE STAINLESS HINGE AXLES WITH EXPOSED BRUSHED-BRASS TORSION SPRINGS -->
+            <!-- 4. TWIN 3-KNUCKLE STAINLESS HINGE AXLES WITH EXPOSED BRUSHED-STEEL TORSION SPRINGS -->
             <!-- Upper hinge axle -->
             <g>
-              <rect x="52" y="45.6" width="6" height="6.0" rx="1.6" fill="url(#clip-axle-up)"/>
-              <rect x="262" y="45.6" width="6" height="6.0" rx="1.6" fill="url(#clip-axle-up)"/>
+              <rect x="64" y="45.6" width="5" height="6.0" rx="1.6" fill="url(#clip-axle-up)"/>
+              <rect x="251" y="45.6" width="5" height="6.0" rx="1.6" fill="url(#clip-axle-up)"/>
               <!-- Left, center & right stainless hinge knuckles -->
-              <rect x="57" y="43.8" width="26" height="9.6" rx="2.2" fill="url(#clip-axle-up)"/>
-              <rect x="103" y="43.8" width="114" height="9.6" rx="1.8" fill="url(#clip-axle-up)"/>
-              <rect x="237" y="43.8" width="26" height="9.6" rx="2.2" fill="url(#clip-axle-up)"/>
-              <!-- Left & right exposed brushed-brass torsion spring pockets -->
-              <rect x="83" y="44.8" width="20" height="7.6" fill="#0b0c10"/>
-              <rect x="217" y="44.8" width="20" height="7.6" fill="#0b0c10"/>
-              <g fill="url(#clip-brass-coil)">
-                <rect x="85.0" y="44.3" width="2.8" height="8.6" rx="1.1"/>
-                <rect x="89.4" y="44.3" width="2.8" height="8.6" rx="1.1"/>
-                <rect x="93.8" y="44.3" width="2.8" height="8.6" rx="1.1"/>
-                <rect x="98.2" y="44.3" width="2.8" height="8.6" rx="1.1"/>
-                <rect x="219.0" y="44.3" width="2.8" height="8.6" rx="1.1"/>
-                <rect x="223.4" y="44.3" width="2.8" height="8.6" rx="1.1"/>
-                <rect x="227.8" y="44.3" width="2.8" height="8.6" rx="1.1"/>
-                <rect x="232.2" y="44.3" width="2.8" height="8.6" rx="1.1"/>
+              <rect x="68" y="43.8" width="22" height="9.6" rx="2.2" fill="url(#clip-axle-up)"/>
+              <rect x="110" y="43.8" width="100" height="9.6" rx="1.8" fill="url(#clip-axle-up)"/>
+              <rect x="230" y="43.8" width="22" height="9.6" rx="2.2" fill="url(#clip-axle-up)"/>
+              <!-- Left & right exposed brushed-steel torsion spring pockets -->
+              <rect x="90" y="44.8" width="20" height="7.6" fill="#0b0c10"/>
+              <rect x="210" y="44.8" width="20" height="7.6" fill="#0b0c10"/>
+              <g fill="url(#clip-steel-coil)">
+                <rect x="92.0" y="44.3" width="2.8" height="8.6" rx="1.1"/>
+                <rect x="96.4" y="44.3" width="2.8" height="8.6" rx="1.1"/>
+                <rect x="100.8" y="44.3" width="2.8" height="8.6" rx="1.1"/>
+                <rect x="105.2" y="44.3" width="2.8" height="8.6" rx="1.1"/>
+                <rect x="212.0" y="44.3" width="2.8" height="8.6" rx="1.1"/>
+                <rect x="216.4" y="44.3" width="2.8" height="8.6" rx="1.1"/>
+                <rect x="220.8" y="44.3" width="2.8" height="8.6" rx="1.1"/>
+                <rect x="225.2" y="44.3" width="2.8" height="8.6" rx="1.1"/>
               </g>
             </g>
 
             <!-- Lower hinge axle -->
             <g>
-              <rect x="52" y="80.4" width="6" height="6.0" rx="1.6" fill="url(#clip-axle-dn)"/>
-              <rect x="262" y="80.4" width="6" height="6.0" rx="1.6" fill="url(#clip-axle-dn)"/>
+              <rect x="64" y="80.4" width="5" height="6.0" rx="1.6" fill="url(#clip-axle-dn)"/>
+              <rect x="251" y="80.4" width="5" height="6.0" rx="1.6" fill="url(#clip-axle-dn)"/>
               <!-- Left, center & right stainless hinge knuckles -->
-              <rect x="57" y="78.6" width="26" height="9.6" rx="2.2" fill="url(#clip-axle-dn)"/>
-              <rect x="103" y="78.6" width="114" height="9.6" rx="1.8" fill="url(#clip-axle-dn)"/>
-              <rect x="237" y="78.6" width="26" height="9.6" rx="2.2" fill="url(#clip-axle-dn)"/>
-              <!-- Left & right exposed brushed-brass torsion spring pockets -->
-              <rect x="83" y="79.6" width="20" height="7.6" fill="#0b0c10"/>
-              <rect x="217" y="79.6" width="20" height="7.6" fill="#0b0c10"/>
-              <g fill="url(#clip-brass-coil)" opacity="0.86">
-                <rect x="85.0" y="79.1" width="2.8" height="8.6" rx="1.1"/>
-                <rect x="89.4" y="79.1" width="2.8" height="8.6" rx="1.1"/>
-                <rect x="93.8" y="79.1" width="2.8" height="8.6" rx="1.1"/>
-                <rect x="98.2" y="79.1" width="2.8" height="8.6" rx="1.1"/>
-                <rect x="219.0" y="79.1" width="2.8" height="8.6" rx="1.1"/>
-                <rect x="223.4" y="79.1" width="2.8" height="8.6" rx="1.1"/>
-                <rect x="227.8" y="79.1" width="2.8" height="8.6" rx="1.1"/>
-                <rect x="232.2" y="79.1" width="2.8" height="8.6" rx="1.1"/>
+              <rect x="68" y="78.6" width="22" height="9.6" rx="2.2" fill="url(#clip-axle-dn)"/>
+              <rect x="110" y="78.6" width="100" height="9.6" rx="1.8" fill="url(#clip-axle-dn)"/>
+              <rect x="230" y="78.6" width="22" height="9.6" rx="2.2" fill="url(#clip-axle-dn)"/>
+              <!-- Left & right exposed brushed-steel torsion spring pockets -->
+              <rect x="90" y="79.6" width="20" height="7.6" fill="#0b0c10"/>
+              <rect x="210" y="79.6" width="20" height="7.6" fill="#0b0c10"/>
+              <g fill="url(#clip-steel-coil)" opacity="0.86">
+                <rect x="92.0" y="79.1" width="2.8" height="8.6" rx="1.1"/>
+                <rect x="96.4" y="79.1" width="2.8" height="8.6" rx="1.1"/>
+                <rect x="100.8" y="79.1" width="2.8" height="8.6" rx="1.1"/>
+                <rect x="105.2" y="79.1" width="2.8" height="8.6" rx="1.1"/>
+                <rect x="212.0" y="79.1" width="2.8" height="8.6" rx="1.1"/>
+                <rect x="216.4" y="79.1" width="2.8" height="8.6" rx="1.1"/>
+                <rect x="220.8" y="79.1" width="2.8" height="8.6" rx="1.1"/>
+                <rect x="225.2" y="79.1" width="2.8" height="8.6" rx="1.1"/>
               </g>
+            </g>
+          </svg>
+          <canvas class="clip-rope-foreground" aria-hidden="true"></canvas>
+          <svg class="clip-cord-overlay" viewBox="0 0 320 132" width="320" height="132" fill="none" aria-hidden="true">
+            <defs>
+              <pattern id="clip-cord-weave" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(32)">
+                <rect width="7" height="7" fill="none"/>
+                <path d="M0 2.1 H7 M0 5.1 H7" stroke="rgba(12,10,12,0.62)" stroke-width="1.65"/>
+                <path d="M0 3.6 H7" stroke="rgba(225,214,200,0.22)" stroke-width="0.68"/>
+              </pattern>
+              <linearGradient id="clip-cord-silver" x1="151" y1="74" x2="169" y2="104" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#f8fafc"/>
+                <stop offset="30%" stop-color="#a8afbd"/>
+                <stop offset="58%" stop-color="#565b68"/>
+                <stop offset="82%" stop-color="#2d313b"/>
+                <stop offset="100%" stop-color="#171a21"/>
+              </linearGradient>
+              <linearGradient id="clip-cord-barrel" x1="154" y1="0" x2="166" y2="0" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#1c1f27"/>
+                <stop offset="28%" stop-color="#6f7685"/>
+                <stop offset="50%" stop-color="#eef1f6"/>
+                <stop offset="72%" stop-color="#8d94a3"/>
+                <stop offset="100%" stop-color="#242832"/>
+              </linearGradient>
+              <linearGradient id="clip-cord-rod" x1="0" y1="78.5" x2="0" y2="88.5" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#0c0d12"/>
+                <stop offset="22%" stop-color="#7c8393"/>
+                <stop offset="38%" stop-color="#e4e8f2"/>
+                <stop offset="50%" stop-color="#9ca4b4"/>
+                <stop offset="72%" stop-color="#363b47"/>
+                <stop offset="92%" stop-color="#13151c"/>
+                <stop offset="100%" stop-color="#090a0e"/>
+              </linearGradient>
+            </defs>
+            <g class="clip-cord-knot">
+              <ellipse cx="160" cy="84" rx="2.6" ry="7.6" fill="none" stroke="rgba(0,0,0,0.5)" stroke-width="5.2" transform="translate(0.8 1.2)"/>
+              <ellipse cx="160" cy="84" rx="2.6" ry="7.6" fill="none" stroke="#5a5250" stroke-width="4.2"/>
+              <ellipse cx="160" cy="84" rx="2.6" ry="7.6" fill="none" stroke="url(#clip-cord-weave)" stroke-width="4.2"/>
+              <ellipse cx="160" cy="84" rx="2.6" ry="7.6" fill="none" stroke="rgba(250,240,226,0.3)" stroke-width="0.75" transform="translate(-1.1 0)"/>
+            </g>
+            <rect x="140" y="78.6" width="40" height="9.6" fill="url(#clip-cord-rod)"/>
+            <g class="clip-cord-lock">
+              <path d="M158.6 77.6 C159.6 82.0 160.7 87.0 161.4 91.0" fill="none" stroke="rgba(0,0,0,0.45)" stroke-width="4.8" stroke-linecap="round" transform="translate(0.7 1.0)"/>
+              <path d="M158.6 77.6 C159.6 82.0 160.7 87.0 161.4 91.0" fill="none" stroke="#5a5250" stroke-width="3.8" stroke-linecap="round"/>
+              <path d="M158.6 77.6 C159.6 82.0 160.7 87.0 161.4 91.0" fill="none" stroke="url(#clip-cord-weave)" stroke-width="3.8" stroke-linecap="round"/>
+              <path d="M158.9 79.0 C159.7 82.4 160.5 86.0 161.1 89.2" fill="none" stroke="rgba(250,240,226,0.32)" stroke-width="0.7" stroke-linecap="round"/>
+              <rect x="160.1" y="90.1" width="2.8" height="4.4" rx="0.9" fill="url(#clip-cord-barrel)" stroke="rgba(10,12,16,0.85)" stroke-width="0.55" transform="rotate(-14 161.5 92.3)"/>
+            </g>
+            <g class="clip-cord-swivel">
+              <rect x="154.8" y="93.5" width="10.4" height="12.8" rx="2.8" fill="#0a0c10" opacity="0.55" transform="translate(0.9 1.3)"/>
+              <rect x="154.8" y="93.5" width="10.4" height="12.8" rx="2.8" fill="url(#clip-cord-barrel)" stroke="rgba(10,12,16,0.85)" stroke-width="0.8"/>
+              <path d="M155.8 97.4 H164.2 M155.8 102.4 H164.2" stroke="rgba(8,10,14,0.55)" stroke-width="0.9"/>
+              <path d="M157.0 94.8 V105.2" stroke="rgba(255,252,246,0.45)" stroke-width="0.7"/>
+            </g>
+            <g class="clip-cord-hook">
+              <path d="M153.6 85.0 C153.6 77.4 156.1 72.6 160 72.6 C163.9 72.6 166.4 77.4 166.4 85.0 V90.4 C166.4 96.2 163.6 99.8 160 99.8 C156.4 99.8 153.6 96.2 153.6 90.4 Z" fill="none" stroke="#07080c" stroke-width="4.8" opacity="0.6" transform="translate(0.8 1.4)"/>
+              <path d="M153.6 85.0 C153.6 77.4 156.1 72.6 160 72.6 C163.9 72.6 166.4 77.4 166.4 85.0 V90.4 C166.4 96.2 163.6 99.8 160 99.8 C156.4 99.8 153.6 96.2 153.6 90.4 Z" fill="none" stroke="url(#clip-cord-silver)" stroke-width="2.9"/>
+              <path d="M154.4 86.4 L154.4 91.4" stroke="rgba(255,252,246,0.4)" stroke-width="0.65" stroke-linecap="round"/>
+              <path d="M165.7 83.0 V90.2" stroke="#1c2028" stroke-width="1.1" stroke-linecap="round"/>
+              <circle cx="154.0" cy="90.8" r="0.9" fill="#d9dee8"/>
             </g>
           </svg>
         </div>
@@ -417,7 +500,7 @@
             </div>
             <div class="ledger-item" data-contact-channel="location">
               <span class="contact-label" data-copy="contact.locationLabel">常驻城市</span>
-              <span class="ledger-static" data-copy="contact.location">中国 · 上海</span>
+              <a class="ledger-location" data-copy="contact.location" href="https://zh.wikipedia.org/wiki/%E4%B8%8A%E6%B5%B7" target="_blank" rel="noopener noreferrer">中国 · 上海</a>
             </div>
           </div>
         </div>
@@ -496,6 +579,6 @@
       </div>
     </div>
 
-    <script src="./redirect.js?v=crt-stage-97"></script>
+    <script src="./redirect.js?v=crt-stage-141"></script>
   </body>
 </html>

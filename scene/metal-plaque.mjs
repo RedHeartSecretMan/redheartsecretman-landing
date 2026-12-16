@@ -7,19 +7,24 @@
 // - Real 3D extruded solid-titanium & ruby-enamel Tiger-'王' sculptural reliefs (front emblem + monumental back!)
 // - 4 real 3D countersunk titanium hex fasteners + recessed machined optical-emerald Macintosh status jewel
 // - High-contrast Leica/Apple studio PMREM lightroom sweeping liquid anisotropic sheen across brushed titanium
-// - Natural 3/4 sculptural resting poise, click-email to compose, drag-to-orbit 3D, click-metal to flip 180°!
+// - Natural 3/4 sculptural resting poise, click-email to compose, elastic cord drag in any direction, drag the rim to rotate in 3D, click or swipe-fling to flip 180°!
 
 import * as THREE from '../vendor/three.module.js';
+import { detectRenderQuality, gpuRendererFromGL } from './quality.mjs';
+import { createPlaqueCord } from './plaque-cord.mjs';
+import { measureMixedLayout, paintMixedLayout } from './plaque-text-layout.mjs';
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
+// Four channel accents follow the About paper stack colours (excluding ivory):
+// indigo, gold, copper, vermilion — shared with the Contact ledger CSS.
 const CHANNEL_LIGHTS = {
   idle: new THREE.Color(0xe6dfd4),
   email: new THREE.Color(0xf6d4aa),
-  resume: new THREE.Color(0xe67b66),
-  github: new THREE.Color(0x5ae296),
-  scholar: new THREE.Color(0x7ac8f8),
-  location: new THREE.Color(0xdcd6cc),
+  resume: new THREE.Color(0x3f527c),
+  github: new THREE.Color(0xccb184),
+  scholar: new THREE.Color(0xcd8651),
+  location: new THREE.Color(0xb04035),
 };
 
 // Dithered floating-point GLSL darkroom studio cyclorama backdrop (100% immune to 8-bit banding!)
@@ -296,9 +301,9 @@ function createTitaniumStudioEnvMap(renderer) {
 }
 
 // Fine anisotropic horizontal CNC brushed-titanium grain + micro-fluted side-wall textures
-function createBrushedTitaniumMaps() {
-  const w = 1024;
-  const h = 512;
+function createBrushedTitaniumMaps({ textureScale = 1, anisotropy = 12 } = {}) {
+  const w = Math.max(128, Math.round(1024 * textureScale));
+  const h = Math.max(64, Math.round(512 * textureScale));
   const bumpCanvas = document.createElement('canvas');
   bumpCanvas.width = w;
   bumpCanvas.height = h;
@@ -340,12 +345,12 @@ function createBrushedTitaniumMaps() {
   const bumpTex = new THREE.CanvasTexture(bumpCanvas);
   bumpTex.wrapS = THREE.RepeatWrapping;
   bumpTex.wrapT = THREE.RepeatWrapping;
-  bumpTex.anisotropy = 12;
+  bumpTex.anisotropy = anisotropy;
 
   const roughTex = new THREE.CanvasTexture(roughCanvas);
   roughTex.wrapS = THREE.RepeatWrapping;
   roughTex.wrapT = THREE.RepeatWrapping;
-  roughTex.anisotropy = 12;
+  roughTex.anisotropy = anisotropy;
 
   // Precision CNC lathe-milled fine groove bump map for thick solid metal side walls
   const sideCanvas = document.createElement('canvas');
@@ -360,13 +365,14 @@ function createBrushedTitaniumMaps() {
   const sideBump = new THREE.CanvasTexture(sideCanvas);
   sideBump.wrapS = THREE.RepeatWrapping;
   sideBump.wrapT = THREE.RepeatWrapping;
+  sideBump.anisotropy = anisotropy;
   sideBump.repeat.set(8, 3);
 
   return { bumpTex, roughTex, sideBump };
 }
 
 // Procedural seamless diagonal diamond-braid paracord / silk-nylon PBR maps (albedo, bump, roughness)
-function createBraidedCordMaps() {
+function createBraidedCordMaps({ anisotropy = 8 } = {}) {
   const w = 128;
   const h = 256;
   const col = document.createElement('canvas');
@@ -440,7 +446,7 @@ function createBraidedCordMaps() {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(1, 14);
-    tex.anisotropy = 8;
+    tex.anisotropy = anisotropy;
     if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
   };
@@ -470,45 +476,43 @@ function createFloorAlphaTex() {
 
 // Paint Front Brushed Space-Titanium Face with INLAID BACKLIT TRANSLUCENT ACRYLIC (PMMA) Typography!
 // Generates 4 synchronized PBR maps: diffuse, milled-cavity bump, glossy-PMMA vs satin-titanium roughness, and internal-LED emissiveMap!
-function createFrontFacePainter() {
+function createFrontFacePainter({ textureScale = 1, anisotropy = 12 } = {}) {
   const w = 2048;
   const h = 1024;
-  const diffCanvas = document.createElement('canvas');
-  diffCanvas.width = w;
-  diffCanvas.height = h;
+  const pxW = Math.max(1, Math.round(w * textureScale));
+  const pxH = Math.max(1, Math.round(h * textureScale));
+  const makeCanvas = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = pxW;
+    canvas.height = pxH;
+    return canvas;
+  };
+  const diffCanvas = makeCanvas();
   const dctx = diffCanvas.getContext('2d');
 
-  const bumpCanvas = document.createElement('canvas');
-  bumpCanvas.width = w;
-  bumpCanvas.height = h;
+  const bumpCanvas = makeCanvas();
   const bctx = bumpCanvas.getContext('2d');
 
-  const roughCanvas = document.createElement('canvas');
-  roughCanvas.width = w;
-  roughCanvas.height = h;
+  const roughCanvas = makeCanvas();
   const rctx = roughCanvas.getContext('2d');
 
-  const emissiveCanvas = document.createElement('canvas');
-  emissiveCanvas.width = w;
-  emissiveCanvas.height = h;
+  const emissiveCanvas = makeCanvas();
   const ectx = emissiveCanvas.getContext('2d');
 
   // Reusable scratch canvas for razor-sharp clipped internal frosted-acrylic translucency (ZERO fuzzy neon halo!)
-  const glyphCanvas = document.createElement('canvas');
-  glyphCanvas.width = w;
-  glyphCanvas.height = h;
+  const glyphCanvas = makeCanvas();
   const gctx = glyphCanvas.getContext('2d');
 
   // Pre-bake cool architectural brushed space-titanium albedo + matching anisotropic roughness base!
-  const baseCanvas = document.createElement('canvas');
-  baseCanvas.width = w;
-  baseCanvas.height = h;
+  const baseCanvas = makeCanvas();
   const kctx = baseCanvas.getContext('2d');
 
-  const baseRoughCanvas = document.createElement('canvas');
-  baseRoughCanvas.width = w;
-  baseRoughCanvas.height = h;
+  const baseRoughCanvas = makeCanvas();
   const krctx = baseRoughCanvas.getContext('2d');
+
+  for (const ctx of [dctx, bctx, rctx, ectx, gctx, kctx, krctx]) {
+    ctx.setTransform(textureScale, 0, 0, textureScale, 0, 0);
+  }
 
   const grad = kctx.createLinearGradient(0, 0, w, h);
   grad.addColorStop(0, '#626674');
@@ -560,14 +564,14 @@ function createFrontFacePainter() {
 
   const diffTex = new THREE.CanvasTexture(diffCanvas);
   diffTex.colorSpace = THREE.SRGBColorSpace;
-  diffTex.anisotropy = 12;
+  diffTex.anisotropy = anisotropy;
   const bumpTex = new THREE.CanvasTexture(bumpCanvas);
-  bumpTex.anisotropy = 12;
+  bumpTex.anisotropy = anisotropy;
   const roughTex = new THREE.CanvasTexture(roughCanvas);
-  roughTex.anisotropy = 12;
+  roughTex.anisotropy = anisotropy;
   const emissiveTex = new THREE.CanvasTexture(emissiveCanvas);
   emissiveTex.colorSpace = THREE.SRGBColorSpace;
-  emissiveTex.anisotropy = 12;
+  emissiveTex.anisotropy = anisotropy;
 
   const setTracking = (ctx, px) => {
     if ('letterSpacing' in ctx) ctx.letterSpacing = px;
@@ -577,8 +581,8 @@ function createFrontFacePainter() {
   const SERIF_BI = '"STIX Two Text", "Songti SC", "STSong", "Noto Serif SC", Georgia, serif';
 
   const paint = ({ clockText, cityText, noteText, lang, emailHover, glowCore, glowHalo }) => {
-    dctx.drawImage(baseCanvas, 0, 0);
-    rctx.drawImage(baseRoughCanvas, 0, 0);
+    dctx.drawImage(baseCanvas, 0, 0, w, h);
+    rctx.drawImage(baseRoughCanvas, 0, 0, w, h);
 
     bctx.fillStyle = '#808080';
     bctx.fillRect(0, 0, w, h);
@@ -608,13 +612,15 @@ function createFrontFacePainter() {
       }
 
       // 1. Razor-sharp CNC-cut opaque titanium pocket border (dark recess wall top-left + subtle silver bevel lip bottom-right)
+      const textLayout = measureMixedLayout(dctx, text, x, y, align, 'relative');
+
       dctx.save();
       dctx.lineJoin = 'round';
       dctx.lineWidth = rimWidth;
       dctx.strokeStyle = 'rgba(3, 4, 7, 0.96)';
-      dctx.strokeText(text, x - 1.1, y - 1.2);
+      paintMixedLayout(dctx, textLayout, { stroke: true, dx: -1.1, dy: -1.2 });
       dctx.fillStyle = 'rgba(220, 226, 240, 0.34)';
-      dctx.fillText(text, x + 1.4, y + 1.6);
+      paintMixedLayout(dctx, textLayout, { dx: 1.4, dy: 1.6 });
 
       // 2. Flush frosted translucent PMMA acrylic body with subtle diagonal glossy acrylic surface sheen
       const sheen = dctx.createLinearGradient(x - 360, y - bandH * 0.5, x + 360, y + bandH * 0.5);
@@ -623,7 +629,7 @@ function createFrontFacePainter() {
       sheen.addColorStop(0.68, surfaceFill);
       sheen.addColorStop(1, '#d8d0c4');
       dctx.fillStyle = sheen;
-      dctx.fillText(text, x, y);
+      paintMixedLayout(dctx, textLayout);
       dctx.restore();
 
       // 3. Recessed CNC cut groove in bump map framing flush smooth acrylic
@@ -631,14 +637,14 @@ function createFrontFacePainter() {
       bctx.lineJoin = 'round';
       bctx.lineWidth = rimWidth + 1.8;
       bctx.strokeStyle = '#141414';
-      bctx.strokeText(text, x, y);
+      paintMixedLayout(bctx, textLayout, { stroke: true });
       bctx.fillStyle = '#cfcfcf';
-      bctx.fillText(text, x, y);
+      paintMixedLayout(bctx, textLayout);
       bctx.restore();
 
       // 4. Mirror-gloss PMMA acrylic surface roughness (#161616 ≈ 0.09) inlaid inside satin brushed titanium!
       rctx.fillStyle = '#161616';
-      rctx.fillText(text, x, y);
+      paintMixedLayout(rctx, textLayout);
 
       // 5. Physical Internal Acrylic Backlight on emissiveMap:
       //    (a) Ultra-restrained colored ambient spill + tight horizontal brushed-titanium grain reflection (NEVER bloats strokes!)
@@ -648,7 +654,7 @@ function createFrontFacePainter() {
         ectx.shadowColor = emissiveEdge;
         ectx.shadowBlur = spillBlur;
         ectx.fillStyle = emissiveEdge;
-        ectx.fillText(text, x, y);
+        paintMixedLayout(ectx, textLayout);
         ectx.restore();
       }
 
@@ -659,7 +665,7 @@ function createFrontFacePainter() {
       gctx.save();
       gctx.globalCompositeOperation = 'source-over';
       gctx.fillStyle = '#ffffff';
-      gctx.fillText(text, x, y);
+      paintMixedLayout(gctx, textLayout);
 
       // Paint vertical frosted PMMA luminance gradient strictly INSIDE the cut letter silhouette!
       gctx.globalCompositeOperation = 'source-atop';
@@ -675,17 +681,22 @@ function createFrontFacePainter() {
       gctx.strokeStyle = emissiveEdge;
       gctx.lineWidth = Math.max(1.8, rimWidth * 1.15);
       gctx.lineJoin = 'round';
-      gctx.strokeText(text, x, y);
+      paintMixedLayout(gctx, textLayout, { stroke: true });
 
       // Subtle recessed top CNC titanium wall inner shadow lip (adds physical 0.8mm flush-inlay depth!)
       gctx.strokeStyle = 'rgba(8, 10, 14, 0.28)';
       gctx.lineWidth = Math.max(1.2, rimWidth * 0.55);
-      gctx.strokeText(text, x, y - 1.3);
+      paintMixedLayout(gctx, textLayout, { stroke: true, dy: -1.3 });
       gctx.restore();
 
       ectx.save();
       ectx.globalAlpha = emissiveAlpha;
-      ectx.drawImage(glyphCanvas, 0, bandTop, w, bandHeight, 0, bandTop, w, bandHeight);
+      const glyphY = Math.max(0, Math.min(glyphCanvas.height, Math.floor(bandTop * textureScale)));
+      const glyphH = Math.max(0, Math.min(glyphCanvas.height - glyphY, Math.ceil(bandHeight * textureScale)));
+      if (glyphH > 0) {
+        ectx.setTransform(1, 0, 0, 1, 0, 0);
+        ectx.drawImage(glyphCanvas, 0, glyphY, glyphCanvas.width, glyphH, 0, glyphY, ectx.canvas.width, glyphH);
+      }
       ectx.restore();
     };
 
@@ -829,19 +840,23 @@ function createFrontFacePainter() {
 }
 
 // Live Miniature Recessed ASCII Dot-Matrix VFD/OLED Screen Painter (embedded inside lower titanium bay!)
-function createAsciiScreenPainter() {
+function createAsciiScreenPainter({ textureScale = 1, anisotropy = 12 } = {}) {
   const w = 1360;
   const h = 136;
+  const pxW = Math.max(1, Math.round(w * textureScale));
+  const pxH = Math.max(1, Math.round(h * textureScale));
   const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
+  canvas.width = pxW;
+  canvas.height = pxH;
   const ctx = canvas.getContext('2d');
+  ctx.setTransform(textureScale, 0, 0, textureScale, 0, 0);
 
   // Pre-bake physical dot-matrix micro-pixel lattice & subtle dark optical OLED substrate
   const gridCanvas = document.createElement('canvas');
-  gridCanvas.width = w;
-  gridCanvas.height = h;
+  gridCanvas.width = pxW;
+  gridCanvas.height = pxH;
   const gctx = gridCanvas.getContext('2d');
+  gctx.setTransform(textureScale, 0, 0, textureScale, 0, 0);
   const bgGrad = gctx.createLinearGradient(0, 0, 0, h);
   bgGrad.addColorStop(0, '#040609');
   bgGrad.addColorStop(0.5, '#070a0f');
@@ -865,7 +880,7 @@ function createAsciiScreenPainter() {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 12;
+  tex.anisotropy = anisotropy;
 
   const SCRAMBLE_GLYPHS = '!#$%&*+-/:;<=>?@[]^~0123456789ABCDEF';
   const ASCII_TAGS = {
@@ -888,7 +903,7 @@ function createAsciiScreenPainter() {
   ];
 
   const paint = ({ channel, text, lang, phosphorHex, time, decodeProg }) => {
-    ctx.drawImage(gridCanvas, 0, 0);
+    ctx.drawImage(gridCanvas, 0, 0, w, h);
 
     const col = phosphorHex || '#f2c48c';
     const tag = ASCII_TAGS[channel] || 'SYS::RDY';
@@ -941,7 +956,8 @@ function createAsciiScreenPainter() {
     ctx.textAlign = 'left';
     ctx.globalAlpha = 0.88;
     ctx.font = '400 42px "VT323", "SFMono-Regular", Menlo, monospace';
-    ctx.fillText(`[${tag}] >`, 42, h * 0.52);
+    const tagLayout = measureMixedLayout(ctx, `[${tag}] >`, 42, h * 0.52, 'left', 'center');
+    paintMixedLayout(ctx, tagLayout);
 
     // Center live dot-matrix status message + blinking ASCII block cursor
     ctx.textAlign = 'center';
@@ -950,13 +966,15 @@ function createAsciiScreenPainter() {
       ? '500 37px "SFMono-Regular", Menlo, "Songti SC", "PingFang SC", monospace'
       : '400 46px "VT323", "SFMono-Regular", Menlo, monospace';
     const msgDisplay = `${shown}${cursorOn ? ' ▋' : '  '}`;
-    ctx.fillText(msgDisplay, w * 0.51, h * 0.52);
+    const msgLayout = measureMixedLayout(ctx, msgDisplay, w * 0.51, h * 0.52, 'center', 'center');
+    paintMixedLayout(ctx, msgLayout);
 
     // Right animated ASCII signal meter
     ctx.textAlign = 'right';
     ctx.globalAlpha = 0.86;
     ctx.font = '400 40px "VT323", "SFMono-Regular", Menlo, monospace';
-    ctx.fillText(meter, w - 42, h * 0.52);
+    const meterLayout = measureMixedLayout(ctx, meter, w - 42, h * 0.52, 'right', 'center');
+    paintMixedLayout(ctx, meterLayout);
     ctx.restore();
 
     // Authentic subtle horizontal OLED/VFD scanline mask over the lit phosphor
@@ -972,18 +990,22 @@ function createAsciiScreenPainter() {
 }
 
 // Paint laser-etched Back Brushed Titanium Chamber (hosts the monumental real 3D extruded Tiger-'王' metal relief!)
-function createBackFaceTextures() {
+function createBackFaceTextures({ textureScale = 1, anisotropy = 12 } = {}) {
   const w = 2048;
   const h = 1024;
+  const pxW = Math.max(1, Math.round(w * textureScale));
+  const pxH = Math.max(1, Math.round(h * textureScale));
   const diff = document.createElement('canvas');
-  diff.width = w;
-  diff.height = h;
+  diff.width = pxW;
+  diff.height = pxH;
   const ctx = diff.getContext('2d');
+  ctx.setTransform(textureScale, 0, 0, textureScale, 0, 0);
 
   const bump = document.createElement('canvas');
-  bump.width = w;
-  bump.height = h;
+  bump.width = pxW;
+  bump.height = pxH;
   const bctx = bump.getContext('2d');
+  bctx.setTransform(textureScale, 0, 0, textureScale, 0, 0);
 
   const grad = ctx.createLinearGradient(0, 0, w, h);
   grad.addColorStop(0, '#5a5e6a');
@@ -1038,9 +1060,9 @@ function createBackFaceTextures() {
 
   const diffTex = new THREE.CanvasTexture(diff);
   diffTex.colorSpace = THREE.SRGBColorSpace;
-  diffTex.anisotropy = 12;
+  diffTex.anisotropy = anisotropy;
   const bumpTex = new THREE.CanvasTexture(bump);
-  bumpTex.anisotropy = 12;
+  bumpTex.anisotropy = anisotropy;
   return { diffTex, bumpTex };
 }
 
@@ -1058,7 +1080,13 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
   } catch {
     return null;
   }
-  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  const quality = detectRenderQuality({
+    maxTextureSize: renderer.capabilities?.maxTextureSize || 4096,
+    gpuRenderer: gpuRendererFromGL(renderer.getContext()),
+  });
+  if (canvas?.dataset) canvas.dataset.quality = quality.tier;
+  renderer.setPixelRatio(Math.min(quality.plaquePixelRatio, window.devicePixelRatio || 1));
+  const maxAniso = Math.min(quality.anisotropy, renderer.capabilities?.getMaxAnisotropy?.() || quality.anisotropy);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.16;
@@ -1111,10 +1139,22 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
   backKey.position.set(3.8, 5.2, -6.0);
   scene.add(backKey);
 
-  const { bumpTex: brushedBump, roughTex: brushedRough, sideBump } = createBrushedTitaniumMaps();
-  const frontPainter = createFrontFacePainter();
-  const asciiPainter = createAsciiScreenPainter();
-  const backTextures = createBackFaceTextures();
+  const { bumpTex: brushedBump, roughTex: brushedRough, sideBump } = createBrushedTitaniumMaps({
+    textureScale: quality.plaqueTextureScale,
+    anisotropy: maxAniso,
+  });
+  const frontPainter = createFrontFacePainter({
+    textureScale: quality.plaqueTextureScale,
+    anisotropy: maxAniso,
+  });
+  const asciiPainter = createAsciiScreenPainter({
+    textureScale: Math.max(0.75, quality.plaqueTextureScale),
+    anisotropy: maxAniso,
+  });
+  const backTextures = createBackFaceTextures({
+    textureScale: quality.plaqueTextureScale,
+    anisotropy: maxAniso,
+  });
 
   // Stage Root anchors the entire 3D titanium ingot + dark-steel architectural plinth to [data-metal-slot]!
   const stageRoot = new THREE.Group();
@@ -1502,10 +1542,10 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
   const CHANNEL_ACRYLIC = {
     idle: { core: '#fff6e8', halo: '#f0be84', phosphor: '#f2c48c' },
     email: { core: '#fff8ec', halo: '#ffb464', phosphor: '#ffe0a4' },
-    resume: { core: '#fff0eb', halo: '#f2785e', phosphor: '#ff8e72' },
-    github: { core: '#ecfff4', halo: '#4ce88f', phosphor: '#66f2a2' },
-    scholar: { core: '#eef8ff', halo: '#6ec4ff', phosphor: '#7cd4ff' },
-    location: { core: '#f6f3ee', halo: '#d8d2c8', phosphor: '#e4dfd6' },
+    resume: { core: '#e9eefb', halo: '#6079b3', phosphor: '#8fa5d8' },
+    github: { core: '#fff6e6', halo: '#d8bd8e', phosphor: '#e8cfa2' },
+    scholar: { core: '#fff0e4', halo: '#dc9966', phosphor: '#f0ae7a' },
+    location: { core: '#ffeae6', halo: '#cf5a4c', phosphor: '#e67a6c' },
   };
   const STATUS_KEYS = {
     idle: 'statusIdle',
@@ -1571,10 +1611,24 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
 
   // Bind channel hover/focus reactivity on the 4 open lineless links below
   const channelNodes = [...section.querySelectorAll('[data-contact-channel]')];
+  const clearChannel = (node) => {
+    node.classList.remove('is-channel-active');
+    if (activeChannel === (node.dataset.contactChannel || 'idle')) {
+      activeChannel = 'idle';
+      delete section.dataset.activeChannel;
+      repaintFace(true);
+    }
+  };
   for (const node of channelNodes) {
     const key = node.dataset.contactChannel || 'idle';
-    const enter = () => { activeChannel = key; repaintFace(true); };
-    const leave = () => { activeChannel = 'idle'; repaintFace(true); };
+    const enter = () => {
+      for (const other of channelNodes) other.classList.remove('is-channel-active');
+      node.classList.add('is-channel-active');
+      section.dataset.activeChannel = key;
+      activeChannel = key;
+      repaintFace(true);
+    };
+    const leave = () => clearChannel(node);
     node.addEventListener('pointerenter', enter, { passive: true });
     node.addEventListener('focus', enter, { passive: true });
     node.addEventListener('pointerleave', leave, { passive: true });
@@ -1611,8 +1665,10 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
   bailAnchor.position.set(0, 0.31, 0);
   bailGroup.add(bailAnchor);
 
-  // 4G. Real 3D Physically Simulated Braided Lanyard Cord (18-node Verlet chain hanging from .folio-clip!)
-  const cordMaps = createBraidedCordMaps();
+  // 4G. Real 3D Physically Simulated Braided Lanyard Cord
+  // An elastic tether drives the plaque's titanium bail in the XY plane while a
+  // flexible Verlet/PBD chain renders the braided cord between clip and bail.
+  const cordMaps = createBraidedCordMaps({ anisotropy: maxAniso });
   const cordMat = new THREE.MeshStandardMaterial({
     map: cordMaps.map,
     bumpMap: cordMaps.bumpMap,
@@ -1622,35 +1678,35 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
     metalness: 0.24,
     envMapIntensity: 1.4,
   });
-  const brassFerruleMat = new THREE.MeshPhysicalMaterial({
-    color: 0xd8b680,
-    metalness: 0.94,
-    roughness: 0.24,
-    clearcoat: 0.28,
-    clearcoatRoughness: 0.18,
-    envMapIntensity: 1.9,
+  const ferruleMat = new THREE.MeshPhysicalMaterial({
+    color: 0x8d94a1,
+    metalness: 0.92,
+    roughness: 0.3,
+    clearcoat: 0.22,
+    clearcoatRoughness: 0.22,
+    envMapIntensity: 1.6,
   });
 
-  // Top swivel shackle + brushed champagne-brass crimp ferrule tucked right into the lower jaw of .folio-clip
+  // Top swivel shackle + brushed titanium crimp ferrule tucked right into the lower jaw of .folio-clip
   const topShackleGroup = new THREE.Group();
   const topShackleRing = new THREE.Mesh(new THREE.TorusGeometry(0.098, 0.023, 12, 28), diamondChamferMat);
   topShackleRing.rotation.y = Math.PI * 0.5;
   topShackleGroup.add(topShackleRing);
-  const topFerrule = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.058, 0.19, 18), brassFerruleMat);
+  const topFerrule = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.058, 0.19, 18), ferruleMat);
   topFerrule.position.set(0, -0.145, 0);
   topShackleGroup.add(topFerrule);
   scene.add(topShackleGroup);
 
-  // Bottom champagne-brass crimp ferrule pivoting dynamically along the incoming rope tangent into the bail ring
+  // Bottom brushed titanium crimp ferrule pivoting dynamically along the incoming rope tangent into the bail ring
   const botFerruleGroup = new THREE.Group();
-  const botFerrule = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.045, 0.19, 18), brassFerruleMat);
+  const botFerrule = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.045, 0.19, 18), ferruleMat);
   botFerrule.position.set(0, 0.095, 0);
   botFerruleGroup.add(botFerrule);
   scene.add(botFerruleGroup);
 
-  // Zero-allocation dynamic tubular BufferGeometry for the Verlet braided cord
-  const ROPE_NODES = 18;
-  const ROPE_TUBE_SEGS = 44;
+  // Zero-allocation dynamic tubular BufferGeometry for the braided cord
+  const ROPE_NODES = 24;
+  const ROPE_TUBE_SEGS = 52;
   const ROPE_RADIAL = 10;
   const ROPE_RADIUS = 0.042;
   const ropePosAttr = new THREE.BufferAttribute(new Float32Array((ROPE_TUBE_SEGS + 1) * (ROPE_RADIAL + 1) * 3), 3);
@@ -1682,22 +1738,19 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
   ropeMesh.frustumCulled = false;
   scene.add(ropeMesh);
 
-  // Verlet particle state (18 nodes, pre-allocated vectors — zero per-frame GC!)
+  const cord = createPlaqueCord({ nodeCount: ROPE_NODES });
   const ropeNodes = Array.from({ length: ROPE_NODES }, () => new THREE.Vector3(0, 2, 0));
-  const ropePrev = Array.from({ length: ROPE_NODES }, () => new THREE.Vector3(0, 2, 0));
   const ropeTopAnchor = new THREE.Vector3(0, 3.6, 0);
-  const ropeBotAnchor = new THREE.Vector3(0, 1.3, 0);
   const ropeCurve = new THREE.CatmullRomCurve3(ropeNodes, false, 'centripetal', 0.5);
-  let ropeSegLen = 0.14;
-  let ropeInitialized = false;
-  let lastScrollY = window.scrollY || 0;
-  let scrollImpulseX = 0;
-  let scrollImpulseZ = 0;
-  const pointerWorld = new THREE.Vector3(0, 0, 0);
-  const prevPointerWorld = new THREE.Vector3(0, 0, 0);
-  let pointerWorldValid = false;
-  let pointerBrushVx = 0;
-  let pointerBrushVy = 0;
+  let restBailWorldX = 0;
+  let restBailWorldY = 0;
+  let restBailWorldZ = 0;
+
+  const BAIL_LOCAL = new THREE.Vector3(0, bailGroup.position.y + bailAnchor.position.y, 0);
+  const restQuat = new THREE.Quaternion();
+  const restBailOffset = new THREE.Vector3();
+  const tmpBailOffset = new THREE.Vector3();
+  const tmpPointerWorld = new THREE.Vector3();
 
   const tmpVecA = new THREE.Vector3();
   const tmpVecB = new THREE.Vector3();
@@ -1718,22 +1771,306 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
     return out.copy(rayOrigin).addScaledVector(rayDir, dist);
   };
 
-  const resetRopeStraight = () => {
-    const span = ropeTopAnchor.distanceTo(ropeBotAnchor);
-    ropeSegLen = Math.max(0.05, (span * 1.030) / (ROPE_NODES - 1));
-    for (let i = 0; i < ROPE_NODES; i += 1) {
-      const f = i / (ROPE_NODES - 1);
-      const bowZ = Math.sin(f * Math.PI) * 0.05;
-      ropeNodes[i].lerpVectors(ropeTopAnchor, ropeBotAnchor, f);
-      ropeNodes[i].z += bowZ;
-      ropePrev[i].copy(ropeNodes[i]);
+  const clientToWorldZ0 = (clientX, clientY, out) => {
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return out.set(0, 0, 0);
+    return screenNormToWorldZ0(
+      (clientX - rect.left) / rect.width,
+      (clientY - rect.top) / rect.height,
+      out,
+    );
+  };
+
+  const clipCordOverlay = document.querySelector('.clip-cord-overlay');
+  const clipCordSwivel = clipCordOverlay?.querySelector('.clip-cord-swivel') || null;
+  const clipRopeCanvas = document.querySelector('.clip-rope-foreground');
+
+  // Real 3D rope rendered into a small transparent canvas above the clip SVG.
+  // The clip is DOM above the main Contact canvas, so the upper segment of the
+  // same rope mesh is drawn here with a matching camera tile and lighting.
+  let clipRopeRenderer = null;
+  let clipRopeScene = null;
+  let clipRopeCamera = null;
+  let clipRopeMesh = null;
+  let clipRopeEnvMap = null;
+  let clipRopeHemi = null;
+  let clipRopeKey = null;
+  let clipRopeGrazing = null;
+  let clipRopeRim = null;
+  let clipRopeBackKey = null;
+  if (clipRopeCanvas) {
+    try {
+      clipRopeRenderer = new THREE.WebGLRenderer({
+        canvas: clipRopeCanvas,
+        antialias: true,
+        alpha: true,
+        premultipliedAlpha: true,
+        powerPreference: 'high-performance',
+      });
+      clipRopeRenderer.setPixelRatio(Math.min(quality.plaquePixelRatio, window.devicePixelRatio || 1));
+      clipRopeRenderer.outputColorSpace = THREE.SRGBColorSpace;
+      clipRopeRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+      clipRopeRenderer.toneMappingExposure = renderer.toneMappingExposure;
+      clipRopeRenderer.setClearColor(0x000000, 0);
+      clipRopeEnvMap = createTitaniumStudioEnvMap(clipRopeRenderer);
+      clipRopeScene = new THREE.Scene();
+      clipRopeScene.environment = clipRopeEnvMap;
+      clipRopeHemi = new THREE.HemisphereLight(0xf4f6fa, 0x1a1c22, 0.72);
+      clipRopeScene.add(clipRopeHemi);
+      clipRopeKey = new THREE.DirectionalLight(0xffffff, 2.35);
+      clipRopeScene.add(clipRopeKey);
+      clipRopeGrazing = new THREE.DirectionalLight(0xffe8cc, 1.65);
+      clipRopeScene.add(clipRopeGrazing);
+      clipRopeRim = new THREE.DirectionalLight(0xe6dfd4, 1.35);
+      clipRopeScene.add(clipRopeRim);
+      clipRopeBackKey = new THREE.DirectionalLight(0xfff5ea, 1.9);
+      clipRopeScene.add(clipRopeBackKey);
+      clipRopeMesh = new THREE.Mesh(ropeGeo, cordMat.clone());
+      clipRopeMesh.frustumCulled = false;
+      clipRopeScene.add(clipRopeMesh);
+      clipRopeCamera = new THREE.PerspectiveCamera(camera.fov, 1, camera.near, camera.far);
+    } catch {
+      clipRopeRenderer = null;
+      clipRopeScene = null;
+      clipRopeMesh = null;
+      clipRopeCamera = null;
     }
-    ropeInitialized = true;
+  }
+  const resizeClipForeground = () => {
+    if (!clipRopeRenderer || !clipRopeCanvas) return;
+    const lw = Math.max(1, Math.round(clipRopeCanvas.clientWidth || 304));
+    const lh = Math.max(1, Math.round(clipRopeCanvas.clientHeight || 126));
+    clipRopeRenderer.setSize(lw, lh, false);
+  };
+  const tmpOverlayPoint = new THREE.Vector3();
+  const tmpProj = new THREE.Vector3();
+  const tmpCorner = new THREE.Vector3();
+  const ropeScreenPts = new Float32Array(ROPE_NODES * 2);
+  const tmpWorldCornerA = new THREE.Vector3();
+  const tmpWorldCornerB = new THREE.Vector3();
+  const CLIP_VB_W = 320;
+  const CLIP_VB_H = 132;
+  const CLIP_ANCHOR_VB_X = 160;
+  const CLIP_ANCHOR_VB_Y = 94;
+  const tmpOverlayAnchor = new THREE.Vector3();
+  let clipOverlayMap = null;
+  let clipBottomPx = 0;
+  let clipDirty = true;
+  let viewW = 320;
+  let viewH = 420;
+  let wellMetrics = { left: 0, right: 1, bottom: 1 };
+  let cameraZ = 17;
+  let restCenterX = 0;
+  let restCenterY = 0;
+  let innerWellLeft = -4;
+  let innerWellRight = 4;
+  let innerWellTop = 3;
+  let innerWellBottom = -4;
+  const EDGE_MARGIN_WORLD = 0.14;
+  const PLAQUE_HALF_W = W * 0.5 + 0.12;
+  const PLAQUE_HALF_H = H * 0.5 + 0.1;
+  const PLAQUE_HALF_D = DEPTH * 0.5 + 0.18;
+
+  const syncRopeNodes = (bailZ = 0) => {
+    const src = cord.nodes;
+    const bottomZ = Number.isFinite(bailZ) ? bailZ : restBailWorldZ;
+    for (let i = 0; i < ROPE_NODES; i += 1) {
+      const idx = i * 3;
+      const f = i / (ROPE_NODES - 1);
+      ropeNodes[i].set(src[idx], src[idx + 1], bottomZ * f);
+    }
+  };
+
+  const updateClipCordOverlay = () => {
+    if (!clipOverlayMap) return;
+    const {
+      offsetX: mapX,
+      offsetY: mapY,
+      scale: mapScale,
+      padX: mapPadX,
+      padY: mapPadY,
+      canvasW,
+      canvasH,
+    } = clipOverlayMap;
+    // Measure the rope's outgoing direction just below the swivel pivot so the
+    // metal crimp collar turns with the real 3D rope. The clasp hardware
+    // itself stays fixed so its braided wrap never warps while dragging.
+    let anchorVx = 0;
+    let anchorVy = 0;
+    let dirVx = 0;
+    let dirVy = 1;
+    let haveDir = false;
+    for (let i = 0; i <= 8; i += 1) {
+      const u = (i / 8) * 0.14;
+      ropeCurve.getPoint(u, tmpOverlayPoint);
+      tmpOverlayPoint.project(camera);
+      const px = (tmpOverlayPoint.x * 0.5 + 0.5) * canvasW;
+      const py = (-tmpOverlayPoint.y * 0.5 + 0.5) * canvasH;
+      const vx = (px - mapX - mapPadX) / mapScale;
+      const vy = (py - mapY - mapPadY) / mapScale;
+      if (i === 0) {
+        anchorVx = vx;
+        anchorVy = vy;
+      } else if (!haveDir && vy - anchorVy > 6) {
+        dirVx = vx - anchorVx;
+        dirVy = vy - anchorVy;
+        haveDir = true;
+        break;
+      }
+    }
+    const angle = haveDir ? (-Math.atan2(dirVx, dirVy) * 180) / Math.PI : 0;
+    if (clipCordSwivel) {
+      clipCordSwivel.setAttribute('transform', `rotate(${angle.toFixed(1)} 160 94)`);
+    }
+  };
+
+  const renderClipForeground = () => {
+    if (!clipRopeRenderer || !clipRopeCamera || !clipRopeScene || !clipOverlayMap) return;
+    const { offsetX, offsetY, width, height, canvasW: cw, canvasH: ch } = clipOverlayMap;
+    clipRopeCamera.fov = camera.fov;
+    clipRopeCamera.near = camera.near;
+    clipRopeCamera.far = camera.far;
+    clipRopeCamera.position.copy(camera.position);
+    clipRopeCamera.quaternion.copy(camera.quaternion);
+    clipRopeCamera.aspect = cw / ch;
+    clipRopeCamera.setViewOffset(cw, ch, offsetX, offsetY, width, height);
+    clipRopeCamera.updateMatrixWorld(true);
+    // Mirror every main-scene studio light (including the rear rim light and
+    // pointer-driven key/grazing positions) so the upper rope segment shades
+    // identically to the rope on the main Contact canvas.
+    if (clipRopeHemi) {
+      clipRopeHemi.color.copy(hemi.color);
+      clipRopeHemi.groundColor.copy(hemi.groundColor);
+      clipRopeHemi.intensity = hemi.intensity;
+    }
+    if (clipRopeKey) {
+      clipRopeKey.position.copy(keyLight.position);
+      clipRopeKey.color.copy(keyLight.color);
+      clipRopeKey.intensity = keyLight.intensity;
+    }
+    if (clipRopeGrazing) {
+      clipRopeGrazing.position.copy(grazingLight.position);
+      clipRopeGrazing.color.copy(grazingLight.color);
+      clipRopeGrazing.intensity = grazingLight.intensity;
+    }
+    if (clipRopeRim) {
+      clipRopeRim.position.copy(rimLight.position);
+      clipRopeRim.color.copy(rimLight.color);
+      clipRopeRim.intensity = rimLight.intensity;
+    }
+    if (clipRopeBackKey) {
+      clipRopeBackKey.position.copy(backKey.position);
+      clipRopeBackKey.color.copy(backKey.color);
+      clipRopeBackKey.intensity = backKey.intensity;
+    }
+    clipRopeRenderer.render(clipRopeScene, clipRopeCamera);
+  };
+
+  const renderAll = () => {
+    renderer.render(scene, camera);
+    renderClipForeground();
+  };
+
+  // Measure the clip overlay from its live client rect. The clip sits inside
+  // #about, whose scroll-driven CSS scale changes its on-screen rect without
+  // firing window resize or ResizeObserver.
+  const measureClip = () => {
+    if (!clipCordOverlay) return null;
+    const sRect = section.getBoundingClientRect();
+    const overlayRect = clipCordOverlay.getBoundingClientRect();
+    if (overlayRect.width < 10 || overlayRect.height < 10) return null;
+    const cw = Math.max(320, Math.round(sRect.width));
+    const ch = Math.max(420, Math.round(sRect.height));
+    const scale = Math.max(0.01, Math.min(overlayRect.width / CLIP_VB_W, overlayRect.height / CLIP_VB_H));
+    const padX = (overlayRect.width - CLIP_VB_W * scale) * 0.5;
+    const padY = (overlayRect.height - CLIP_VB_H * scale) * 0.5;
+    const anchorClientX = overlayRect.left + padX + CLIP_ANCHOR_VB_X * scale;
+    const anchorClientY = overlayRect.top + padY + CLIP_ANCHOR_VB_Y * scale;
+    const nx = (anchorClientX - sRect.left) / Math.max(1, sRect.width);
+    const ny = (anchorClientY - sRect.top) / Math.max(1, sRect.height);
+    screenNormToWorldZ0(nx, ny, tmpOverlayAnchor);
+    return {
+      clipBottom: Math.max(0, overlayRect.bottom - sRect.top),
+      anchorX: tmpOverlayAnchor.x,
+      anchorY: tmpOverlayAnchor.y,
+      map: {
+        offsetX: overlayRect.left - sRect.left,
+        offsetY: overlayRect.top - sRect.top,
+        width: overlayRect.width,
+        height: overlayRect.height,
+        scale,
+        padX,
+        padY,
+        canvasW: cw,
+        canvasH: ch,
+      },
+    };
+  };
+
+  const applyWellBounds = () => {
+    const wellTopPx = Math.max(0, clipBottomPx > 0 ? clipBottomPx + 2 : 4);
+    const wellTopNorm = clamp(wellTopPx / viewH, 0, 1);
+    screenNormToWorldZ0(wellMetrics.left, wellTopNorm, tmpWorldCornerA);
+    screenNormToWorldZ0(wellMetrics.right, wellMetrics.bottom, tmpWorldCornerB);
+    innerWellLeft = Math.min(tmpWorldCornerA.x, tmpWorldCornerB.x);
+    innerWellRight = Math.max(tmpWorldCornerA.x, tmpWorldCornerB.x);
+    innerWellTop = Math.max(tmpWorldCornerA.y, tmpWorldCornerB.y);
+    innerWellBottom = Math.min(tmpWorldCornerA.y, tmpWorldCornerB.y);
+    restCenterX = stageRoot.position.x;
+    restCenterY = stageRoot.position.y;
+
+    contactWorldBounds.minX = innerWellLeft + 0.08;
+    contactWorldBounds.maxX = innerWellRight - 0.08;
+    contactWorldBounds.minY = innerWellBottom + 0.08;
+    contactWorldBounds.maxY = innerWellTop - 0.08;
+    cord.setWorldBounds(contactWorldBounds);
+
+    // Generous rope length envelope so every reachable corner of the well can
+    // be reached before physical bounds take over.
+    const envelopeMinX = innerWellLeft - restCenterX - 0.85;
+    const envelopeMaxX = innerWellRight - restCenterX + 0.85;
+    const envelopeMinY = innerWellBottom - restCenterY - 0.45;
+    const envelopeMaxY = innerWellTop - restCenterY + 0.45;
+    const restBailRelY = restBailWorldY - ropeTopAnchor.y;
+    const maxNeeded = Math.max(
+      Math.hypot(envelopeMinX, restBailRelY + envelopeMinY),
+      Math.hypot(envelopeMinX, restBailRelY + envelopeMaxY),
+      Math.hypot(envelopeMaxX, restBailRelY + envelopeMinY),
+      Math.hypot(envelopeMaxX, restBailRelY + envelopeMaxY),
+    );
+    cord.setBounds({
+      minX: envelopeMinX,
+      maxX: envelopeMaxX,
+      minY: envelopeMinY,
+      maxY: envelopeMaxY,
+      maxLength: Math.max(cord.restLength * 1.6, maxNeeded * 1.04),
+    });
+  };
+
+  const syncClipGeometry = () => {
+    clipDirty = false;
+    const measured = measureClip();
+    if (!measured) return false;
+    clipOverlayMap = measured.map;
+    viewW = measured.map.canvasW;
+    viewH = measured.map.canvasH;
+    const moved = Math.abs(measured.anchorX - ropeTopAnchor.x) > 1e-4
+      || Math.abs(measured.anchorY - ropeTopAnchor.y) > 1e-4;
+    if (moved) {
+      ropeTopAnchor.set(measured.anchorX, measured.anchorY, 0);
+      cord.setAnchor(ropeTopAnchor.x, ropeTopAnchor.y);
+    }
+    if (moved || Math.abs(measured.clipBottom - clipBottomPx) > 0.2) {
+      clipBottomPx = measured.clipBottom;
+      applyWellBounds();
+    }
+    return true;
   };
 
   const updateRopeGeometry = () => {
     const posArr = ropePosAttr.array;
     const normArr = ropeNormAttr.array;
+    const radius = ROPE_RADIUS * clamp(1 - cord.stretchRatio * 0.55, 0.74, 1);
 
     ropeCurve.getTangent(0, tmpPrevTan).normalize();
     tmpNorm.set(1, 0, 0);
@@ -1766,9 +2103,9 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
         const ny = tmpNorm.y * c + tmpBinorm.y * s;
         const nz = tmpNorm.z * c + tmpBinorm.z * s;
         const idx = (i * (ROPE_RADIAL + 1) + j) * 3;
-        posArr[idx] = tmpVecA.x + nx * ROPE_RADIUS;
-        posArr[idx + 1] = tmpVecA.y + ny * ROPE_RADIUS;
-        posArr[idx + 2] = tmpVecA.z + nz * ROPE_RADIUS;
+        posArr[idx] = tmpVecA.x + nx * radius;
+        posArr[idx + 1] = tmpVecA.y + ny * radius;
+        posArr[idx + 2] = tmpVecA.z + nz * radius;
         normArr[idx] = nx;
         normArr[idx + 1] = ny;
         normArr[idx + 2] = nz;
@@ -1778,8 +2115,8 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
     ropeNormAttr.needsUpdate = true;
 
     topShackleGroup.position.copy(ropeNodes[0]);
-    tmpVecA.subVectors(ropeNodes[1], ropeNodes[0]).normalize();
-    tmpQuat.setFromUnitVectors(tmpUp, tmpVecA.clone().negate());
+    tmpVecA.subVectors(ropeNodes[1], ropeNodes[0]).normalize().negate();
+    tmpQuat.setFromUnitVectors(tmpUp, tmpVecA);
     topShackleGroup.quaternion.copy(tmpQuat);
 
     botFerruleGroup.position.copy(ropeNodes[ROPE_NODES - 1]);
@@ -1788,109 +2125,34 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
     botFerruleGroup.quaternion.copy(tmpQuat);
   };
 
-  const stepRopePhysics = (dt, t) => {
-    plaqueGroup.updateMatrixWorld(true);
-    bailAnchor.getWorldPosition(ropeBotAnchor);
-    if (!ropeInitialized) {
-      resetRopeStraight();
-      updateRopeGeometry();
-      return;
-    }
-
-    const span = ropeTopAnchor.distanceTo(ropeBotAnchor);
-    const targetSegLen = Math.max(0.05, (span * 1.030) / (ROPE_NODES - 1));
-    ropeSegLen += (targetSegLen - ropeSegLen) * 0.14;
-
-    if (reduceMotion) {
-      resetRopeStraight();
-      updateRopeGeometry();
-      return;
-    }
-
-    const dtClamped = Math.min(0.025, Math.max(0.004, dt));
-    const dt2 = dtClamped * dtClamped;
-    const damping = 0.984;
-
-    for (let i = 1; i < ROPE_NODES - 1; i += 1) {
-      const p = ropeNodes[i];
-      const o = ropePrev[i];
-      const vx = (p.x - o.x) * damping;
-      const vy = (p.y - o.y) * damping;
-      const vz = (p.z - o.z) * damping;
-      o.copy(p);
-
-      const f = i / (ROPE_NODES - 1);
-      const belly = Math.sin(f * Math.PI);
-      const windX = (Math.sin(t * 1.35 + f * 2.6) * 0.34 + Math.cos(t * 0.78 - f * 1.8) * 0.18 + scrollImpulseX) * belly;
-      const windZ = (Math.cos(t * 1.05 + f * 2.1) * 0.15 + scrollImpulseZ) * belly;
-
-      p.x += vx + windX * dt2;
-      p.y += vy - 18.5 * dt2;
-      p.z += vz + windZ * dt2;
-
-      // Tactile cursor sweep deflection: flicking the mouse across the cord sends a damped wave along it!
-      if (pointerWorldValid) {
-        const dx = p.x - pointerWorld.x;
-        const dy = p.y - pointerWorld.y;
-        const d2 = dx * dx + dy * dy;
-        if (d2 < 0.85) {
-          const influence = Math.exp(-d2 * 3.6);
-          p.x += pointerBrushVx * influence * 0.38;
-          p.y += pointerBrushVy * influence * 0.18;
-          p.z += Math.min(0.06, Math.hypot(pointerBrushVx, pointerBrushVy) * influence * 0.24);
-        }
-      }
-    }
-
-    scrollImpulseX *= 0.88;
-    scrollImpulseZ *= 0.88;
-    pointerBrushVx *= 0.72;
-    pointerBrushVy *= 0.72;
-
-    // 12 Gauss-Seidel distance constraint iterations for inextensible supple braided cord
-    for (let iter = 0; iter < 12; iter += 1) {
-      ropeNodes[0].copy(ropeTopAnchor);
-      ropeNodes[ROPE_NODES - 1].copy(ropeBotAnchor);
-      for (let i = 0; i < ROPE_NODES - 1; i += 1) {
-        const p1 = ropeNodes[i];
-        const p2 = ropeNodes[i + 1];
-        const dx = p2.x - p1.x;
-        const dy = p2.y - p1.y;
-        const dz = p2.z - p1.z;
-        const dist = Math.hypot(dx, dy, dz) || 1e-5;
-        const diff = (dist - ropeSegLen) / dist;
-        const w1 = i === 0 ? 0 : 0.5;
-        const w2 = i + 1 === ROPE_NODES - 1 ? 0 : 0.5;
-        const wSum = w1 + w2;
-        if (wSum > 0) {
-          const k1 = w1 / wSum;
-          const k2 = w2 / wSum;
-          p1.x += dx * diff * k1;
-          p1.y += dy * diff * k1;
-          p1.z += dz * diff * k1;
-          p2.x -= dx * diff * k2;
-          p2.y -= dy * diff * k2;
-          p2.z -= dz * diff * k2;
-        }
-      }
-    }
-
-    ropeNodes[0].copy(ropeTopAnchor);
-    ropeNodes[ROPE_NODES - 1].copy(ropeBotAnchor);
-    updateRopeGeometry();
-  };
-
-  // --- Full-Bleed Spatial Framing + Interactive 3D Orbit / Drag / Flip ---
+  // --- Full-Bleed Spatial Framing + Elastic Hanging Physics / Flip ---
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
 
   let visible = false;
   let rafId = 0;
-  let flipped = false;
-  let dragging = false;
-  let dragStartX = 0;
-  let dragStartY = 0;
+  let flipped = true; // patterned titanium face (crest) is the default view
+  let dragKind = null; // null | 'plaque' | 'rope'
   let dragMoved = false;
+  let dragStartClientX = 0;
+  let dragStartClientY = 0;
+  let dragStartWorldX = 0;
+  let dragStartWorldY = 0;
+  let dragStartCenterX = 0;
+  let dragStartCenterY = 0;
+  let grabRopeOffsetX = 0;
+  let grabRopeOffsetY = 0;
+  let dragVelX = 0;
+  let dragVelY = 0;
+  let lastDragMoveX = 0;
+  let lastDragMoveY = 0;
+  let lastDragMoveTime = 0;
+  let rotateStartSpinY = 0;
+  let rotateStartSpinX = 0;
+  let rotatePxPerRadY = 150;
+  let rotatePxPerRadX = 85;
+  const centerBounds = { minX: -4, maxX: 4, minY: -2, maxY: 2 };
+  const contactWorldBounds = { minX: -8, maxX: 8, minY: -7, maxY: 4 };
 
   // Sculptural 3/4 default resting poise so real 12mm CNC titanium side thickness & diamond chamfers show immediately!
   const BASE_RX = 0.068;
@@ -1900,10 +2162,85 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
     rx: BASE_RX, ry: BASE_RY,
     trx: BASE_RX, try: BASE_RY,
     flipY: 0,
-    dragX: 0, dragY: 0,
+    spinY: 0, spinVelY: 0,
+    spinX: 0, spinVelX: 0,
     pressZ: 0, tPressZ: 0,
+    swing: 0, swingVel: 0,
     px: 0, py: 0, tpx: 0, tpy: 0,
     rimColor: new THREE.Color(0xe6dfd4),
+  };
+
+  const syncPlaquePose = (bailZ, rx = state.rx, ry = state.ry + state.flipY, rz = state.swing) => {
+    const bx = restBailWorldX + cord.offsetX;
+    const by = restBailWorldY + cord.offsetY;
+    plaqueGroup.rotation.set(rx, ry, rz);
+    tmpBailOffset.copy(BAIL_LOCAL).applyQuaternion(plaqueGroup.quaternion);
+    plaqueGroup.position.set(
+      bx - stageRoot.position.x - tmpBailOffset.x,
+      by - stageRoot.position.y - tmpBailOffset.y,
+      bailZ - stageRoot.position.z - tmpBailOffset.z,
+    );
+    stageRoot.updateMatrixWorld(true);
+  };
+
+  const measurePlaqueExtents = (quat) => {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let maxZ = 0;
+    for (let sx = -1; sx <= 1; sx += 2) {
+      for (let sy = -1; sy <= 1; sy += 2) {
+        for (let sz = -1; sz <= 1; sz += 2) {
+          tmpCorner.set(sx * PLAQUE_HALF_W, sy * PLAQUE_HALF_H, sz * PLAQUE_HALF_D).applyQuaternion(quat);
+          if (tmpCorner.x < minX) minX = tmpCorner.x;
+          if (tmpCorner.x > maxX) maxX = tmpCorner.x;
+          if (tmpCorner.y < minY) minY = tmpCorner.y;
+          if (tmpCorner.y > maxY) maxY = tmpCorner.y;
+          if (tmpCorner.z > maxZ) maxZ = tmpCorner.z;
+        }
+      }
+    }
+    const perspective = cameraZ / Math.max(1, cameraZ - maxZ);
+    return {
+      halfX: Math.max(-minX, maxX) * perspective * 1.01,
+      halfY: Math.max(-minY, maxY) * perspective * 1.01,
+    };
+  };
+
+  // Recompute the plaque's safe center box and the matching bail bounds from
+  // its current 3D orientation so the titanium body never slides behind the
+  // folder frame or clip hardware on any side.
+  const updatePlaqueBounds = () => {
+    const { halfX, halfY } = measurePlaqueExtents(plaqueGroup.quaternion);
+    tmpBailOffset.copy(BAIL_LOCAL).applyQuaternion(plaqueGroup.quaternion);
+    const rotDevX = tmpBailOffset.x - restBailOffset.x;
+    const rotDevY = tmpBailOffset.y - restBailOffset.y;
+    let left = innerWellLeft + halfX + EDGE_MARGIN_WORLD;
+    let right = innerWellRight - halfX - EDGE_MARGIN_WORLD;
+    let bottom = innerWellBottom + halfY + EDGE_MARGIN_WORLD;
+    let top = innerWellTop - halfY - EDGE_MARGIN_WORLD;
+    if (left > right) {
+      const mid = (left + right) * 0.5;
+      left = mid;
+      right = mid;
+    }
+    if (bottom > top) {
+      const mid = (bottom + top) * 0.5;
+      bottom = mid;
+      top = mid;
+    }
+    centerBounds.minX = left - restCenterX;
+    centerBounds.maxX = right - restCenterX;
+    centerBounds.minY = bottom - restCenterY;
+    centerBounds.maxY = top - restCenterY;
+    cord.setBounds({
+      minX: centerBounds.minX + rotDevX,
+      maxX: centerBounds.maxX + rotDevX,
+      minY: centerBounds.minY + rotDevY,
+      maxY: centerBounds.maxY + rotDevY,
+    });
+    return { rotDevX, rotDevY };
   };
 
   const resize = () => {
@@ -1911,6 +2248,7 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
     const w = Math.max(320, Math.round(sRect.width));
     const h = Math.max(420, Math.round(sRect.height));
     renderer.setSize(w, h, false);
+    resizeClipForeground();
     camera.aspect = w / h;
     bgMat.uniforms.uAspect.value.set(w / h, 1.0);
 
@@ -1929,6 +2267,7 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
     camera.position.set(0, 0.18, camZ);
     camera.lookAt(0, 0, 0);
     camera.updateProjectionMatrix();
+    cameraZ = camZ;
 
     // Align stageRoot Y directly to the exact vertical center of [data-metal-slot]!
     const slotCenterYNorm = clamp((anchorRect.top + anchorRect.height * 0.5 - sRect.top) / h, 0.25, 0.78);
@@ -1936,23 +2275,89 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
     stageRoot.position.set(0, (0.5 - slotCenterYNorm) * worldHAtZero, 0);
     bgMat.uniforms.uSlotCenter.value.set(0.5, 1.0 - slotCenterYNorm);
 
-    // Pin the top rope anchor directly to the lower clamping jaw of .folio-clip in exact 3D world space!
-    const clipEl = document.querySelector('.folio-clip');
-    let topNormY = 38 / h;
-    if (clipEl) {
-      const clipRect = clipEl.getBoundingClientRect();
-      if (clipRect.height > 10) {
-        topNormY = clamp((clipRect.bottom - sRect.top - 4) / h, 0.015, 0.14);
-      }
-    }
-    screenNormToWorldZ0(0.5, topNormY, ropeTopAnchor);
+    // Resting suspension geometry: take the bail offset from the sculptural base
+    // pose, then hang the physical cord straight down from the clip rod.
+    restQuat.setFromEuler(new THREE.Euler(BASE_RX, BASE_RY, 0, 'XYZ'));
+    restBailOffset.copy(BAIL_LOCAL).applyQuaternion(restQuat);
     stageRoot.updateMatrixWorld(true);
-    plaqueGroup.updateMatrixWorld(true);
-    bailAnchor.getWorldPosition(ropeBotAnchor);
-    resetRopeStraight();
-    updateRopeGeometry();
+    restBailWorldY = stageRoot.position.y + restBailOffset.y;
+    restBailWorldZ = restBailOffset.z;
+    camera.updateMatrixWorld(true);
 
-    if (reduceMotion) renderer.render(scene, camera);
+    // Safe well inside the lower folder shell: keep the plaque clear of the
+    // left/right bookcloth rims, bottom board edge, and overlapping clip jaw.
+    const frameEl = document.querySelector('.contact-folio-frame');
+    let wellLeftNorm = 0;
+    let wellRightNorm = 1;
+    let wellBottomNorm = 1;
+    if (frameEl) {
+      const fr = frameEl.getBoundingClientRect();
+      const fs = getComputedStyle(frameEl);
+      const borderLeft = parseFloat(fs.borderLeftWidth) || 0;
+      const borderRight = parseFloat(fs.borderRightWidth) || 0;
+      const borderBottom = parseFloat(fs.borderBottomWidth) || 0;
+      wellLeftNorm = clamp((fr.left + borderLeft - sRect.left) / w, 0, 1);
+      wellRightNorm = clamp((fr.right - borderRight - sRect.left) / w, 0, 1);
+      wellBottomNorm = clamp((fr.bottom - borderBottom - sRect.top) / h, 0, 1);
+    }
+    wellMetrics = { left: wellLeftNorm, right: wellRightNorm, bottom: wellBottomNorm };
+    viewW = w;
+    viewH = h;
+
+    // Measure the clip overlay in its live transformed position before
+    // configuring the cord anchor and the safe well.
+    const measuredClip = measureClip();
+    if (measuredClip) {
+      clipOverlayMap = measuredClip.map;
+      viewW = measuredClip.map.canvasW;
+      viewH = measuredClip.map.canvasH;
+      ropeTopAnchor.set(measuredClip.anchorX, measuredClip.anchorY, 0);
+      clipBottomPx = measuredClip.clipBottom;
+    } else {
+      clipOverlayMap = null;
+      clipBottomPx = 0;
+    }
+    restBailWorldX = ropeTopAnchor.x;
+    cord.configure({
+      anchorX: ropeTopAnchor.x,
+      anchorY: ropeTopAnchor.y,
+      restBailX: restBailWorldX,
+      restBailY: restBailWorldY,
+    });
+    applyWellBounds();
+    clipDirty = false;
+
+    if (dragKind) {
+      dragKind = null;
+      dragMoved = false;
+      cord.release();
+      canvas.style.cursor = '';
+      canvas.style.touchAction = '';
+    }
+    state.flipY = flipped ? Math.PI : 0;
+    state.spinY = 0;
+    state.spinVelY = 0;
+    state.spinX = 0;
+    state.spinVelX = 0;
+    dragVelX = 0;
+    dragVelY = 0;
+    lastDragMoveTime = 0;
+    state.rx = BASE_RX;
+    state.ry = BASE_RY;
+    state.trx = BASE_RX;
+    state.try = BASE_RY;
+    state.pressZ = 0;
+    state.tPressZ = 0;
+    state.swing = 0;
+    state.swingVel = 0;
+
+    syncPlaquePose(restBailWorldZ, BASE_RX, BASE_RY + state.flipY, 0);
+    updatePlaqueBounds();
+    syncRopeNodes(restBailWorldZ);
+    updateRopeGeometry();
+    updateClipCordOverlay();
+
+    if (reduceMotion) renderAll();
   };
 
   const hitTestEmail = (clientX, clientY) => {
@@ -1968,13 +2373,72 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
     return x >= 0.13 && x <= 0.87 && y >= 0.36 && y <= 0.64;
   };
 
-  const hitTestPlaque = (clientX, clientY) => {
+  // Returns null when the pointer is off the titanium body; otherwise reports
+  // whether the grab is on the outer rim (which rotates the plaque in 3D) or
+  // the central face (which translates it in the page XY plane).
+  const probePlaque = (clientX, clientY) => {
     const rect = canvas.getBoundingClientRect();
-    if (!rect.width || !rect.height) return false;
+    if (!rect.width || !rect.height) return null;
     ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(ndc, camera);
-    return raycaster.intersectObjects([slabMesh, frontBezel, backBezel, frontPlate, backPlate], false).length > 0;
+    const hits = raycaster.intersectObjects([slabMesh, frontBezel, backBezel, frontInnerStep, backInnerStep, frontPlate, backPlate], false);
+    if (!hits.length) return null;
+    const hitObj = hits[0].object;
+    // The rim grab zone is the CNC titanium bezel/frame around the recessed glass face.
+    const onMetalFrame = hitObj !== frontPlate && hitObj !== backPlate;
+    tmpVecA.copy(hits[0].point);
+    plaqueGroup.worldToLocal(tmpVecA);
+    return { edge: onMetalFrame, rect };
+  };
+
+  const hitTestPlaque = (clientX, clientY) => Boolean(probePlaque(clientX, clientY));
+
+  const measurePlaqueScreenExtents = () => {
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return { halfW: 140, halfH: 70 };
+    plaqueGroup.updateWorldMatrix(true, false);
+    tmpVecA.set(0, 0, 0).applyMatrix4(plaqueGroup.matrixWorld).project(camera);
+    const cx = tmpVecA.x;
+    const cy = tmpVecA.y;
+    tmpVecA.set(W * 0.5, 0, 0).applyMatrix4(plaqueGroup.matrixWorld).project(camera);
+    const halfW = Math.abs((tmpVecA.x - cx) * 0.5 * rect.width);
+    tmpVecA.set(0, H * 0.5, 0).applyMatrix4(plaqueGroup.matrixWorld).project(camera);
+    const halfH = Math.abs((tmpVecA.y - cy) * 0.5 * rect.height);
+    return { halfW, halfH };
+  };
+
+  const hitTestRope = (clientX, clientY, threshold = 18) => {
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return -1;
+    camera.updateMatrixWorld();
+    for (let i = 0; i < ROPE_NODES; i += 1) {
+      tmpProj.copy(ropeNodes[i]).project(camera);
+      ropeScreenPts[i * 2] = rect.left + (tmpProj.x * 0.5 + 0.5) * rect.width;
+      ropeScreenPts[i * 2 + 1] = rect.top + (-tmpProj.y * 0.5 + 0.5) * rect.height;
+    }
+    let bestSq = threshold * threshold;
+    let bestIdx = -1;
+    for (let i = 0; i < ROPE_NODES - 1; i += 1) {
+      const ax = ropeScreenPts[i * 2];
+      const ay = ropeScreenPts[i * 2 + 1];
+      const bx = ropeScreenPts[i * 2 + 2];
+      const by = ropeScreenPts[i * 2 + 3];
+      const abx = bx - ax;
+      const aby = by - ay;
+      const lenSq = abx * abx + aby * aby || 1e-6;
+      const t = clamp(((clientX - ax) * abx + (clientY - ay) * aby) / lenSq, 0, 1);
+      const px = ax + abx * t;
+      const py = ay + aby * t;
+      const dx = clientX - px;
+      const dy = clientY - py;
+      const distSq = dx * dx + dy * dy;
+      if (distSq <= bestSq) {
+        bestSq = distSq;
+        bestIdx = Math.max(1, t < 0.5 ? i : i + 1);
+      }
+    }
+    return bestIdx;
   };
 
   const onSectionPointerMove = (event) => {
@@ -1984,12 +2448,48 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
     const sx = clamp((event.clientX - sRect.left) / sRect.width, 0, 1) * 2 - 1;
     const sy = clamp((event.clientY - sRect.top) / sRect.height, 0, 1) * 2 - 1;
 
-    if (dragging) {
-      const dx = event.clientX - dragStartX;
-      const dy = event.clientY - dragStartY;
-      if (Math.hypot(dx, dy) > 6) dragMoved = true;
-      state.dragY = clamp(dx * 0.0095, -1.65, 1.65);
-      state.dragX = clamp(dy * 0.0075, -0.58, 0.58);
+    if (dragKind) {
+      if (Math.hypot(event.clientX - dragStartClientX, event.clientY - dragStartClientY) > 5) dragMoved = true;
+      if (dragMoved) {
+        clientToWorldZ0(event.clientX, event.clientY, tmpPointerWorld);
+        if (dragKind === 'plaque-rotate') {
+          const dx = event.clientX - dragStartClientX;
+          const dy = event.clientY - dragStartClientY;
+          state.spinY = clamp(rotateStartSpinY + dx / rotatePxPerRadY, -Math.PI, Math.PI);
+          state.spinX = clamp(rotateStartSpinX + dy / rotatePxPerRadX, -0.7, 0.7);
+          state.spinVelY = 0;
+          state.spinVelX = 0;
+        } else if (dragKind === 'plaque') {
+          const { rotDevX, rotDevY } = updatePlaqueBounds();
+          const desiredCenterX = clamp(
+            dragStartCenterX + (tmpPointerWorld.x - dragStartWorldX),
+            centerBounds.minX,
+            centerBounds.maxX,
+          );
+          const desiredCenterY = clamp(
+            dragStartCenterY + (tmpPointerWorld.y - dragStartWorldY),
+            centerBounds.minY,
+            centerBounds.maxY,
+          );
+          cord.dragToOffset(desiredCenterX + rotDevX, desiredCenterY + rotDevY);
+          const nowMs = performance.now();
+          if (lastDragMoveTime > 0) {
+            const dtMove = clamp((nowMs - lastDragMoveTime) / 1000, 0.004, 0.08);
+            const vx = (event.clientX - lastDragMoveX) / Math.max(1, sRect.width) / dtMove;
+            const vy = (event.clientY - lastDragMoveY) / Math.max(1, sRect.height) / dtMove;
+            dragVelX += (vx - dragVelX) * 0.55;
+            dragVelY += (vy - dragVelY) * 0.55;
+          }
+          lastDragMoveX = event.clientX;
+          lastDragMoveY = event.clientY;
+          lastDragMoveTime = nowMs;
+        } else {
+          cord.dragRopeTo(
+            tmpPointerWorld.x + grabRopeOffsetX,
+            tmpPointerWorld.y + grabRopeOffsetY,
+          );
+        }
+      }
       return;
     }
 
@@ -1998,21 +2498,14 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
     state.tpx = sx;
     state.tpy = -sy;
 
-    // Project cursor into z=0 world plane to physically brush/pluck the hanging braided cord!
-    const nx01 = clamp((event.clientX - sRect.left) / sRect.width, 0, 1);
-    const ny01 = clamp((event.clientY - sRect.top) / sRect.height, 0, 1);
-    prevPointerWorld.copy(pointerWorld);
-    screenNormToWorldZ0(nx01, ny01, pointerWorld);
-    if (pointerWorldValid) {
-      pointerBrushVx = clamp(pointerWorld.x - prevPointerWorld.x, -0.38, 0.38);
-      pointerBrushVy = clamp(pointerWorld.y - prevPointerWorld.y, -0.38, 0.38);
-    }
-    pointerWorldValid = true;
-
     const overInteractiveDom = Boolean(event.target?.closest?.('a, button'));
     const overMail = !overInteractiveDom && hitTestEmail(event.clientX, event.clientY);
-    const overMetal = !overInteractiveDom && (overMail || hitTestPlaque(event.clientX, event.clientY));
-    canvas.style.cursor = overMail ? 'pointer' : overMetal ? 'grab' : '';
+    const probe = !overInteractiveDom ? probePlaque(event.clientX, event.clientY) : null;
+    const overPlaque = Boolean(probe);
+    const overRope = !overInteractiveDom && !overPlaque && hitTestRope(event.clientX, event.clientY) >= 0;
+    const cursorStyle = overMail ? 'pointer' : (overPlaque || overRope) ? 'grab' : '';
+    canvas.style.cursor = cursorStyle;
+    section.style.cursor = cursorStyle;
     if (overMail !== emailHovered) {
       emailHovered = overMail;
       repaintFace(true);
@@ -2021,24 +2514,108 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
 
   const onCanvasPointerDown = (event) => {
     if (reduceMotion || event.button !== 0) return;
-    if (!hitTestPlaque(event.clientX, event.clientY)) return;
-    dragging = true;
+    if (event.target?.closest?.('a, button')) return;
+    const probe = probePlaque(event.clientX, event.clientY);
+    const overPlaque = Boolean(probe);
+    const ropeNode = overPlaque ? -1 : hitTestRope(event.clientX, event.clientY);
+    if (!overPlaque && ropeNode < 0) return;
+    event.preventDefault();
     dragMoved = false;
-    dragStartX = event.clientX;
-    dragStartY = event.clientY;
-    state.tPressZ = -0.26;
+    dragStartClientX = event.clientX;
+    dragStartClientY = event.clientY;
+    clientToWorldZ0(event.clientX, event.clientY, tmpPointerWorld);
+    dragStartWorldX = tmpPointerWorld.x;
+    dragStartWorldY = tmpPointerWorld.y;
+    tmpBailOffset.copy(BAIL_LOCAL).applyQuaternion(plaqueGroup.quaternion);
+    if (overPlaque && probe.edge) {
+      dragKind = 'plaque-rotate';
+      rotateStartSpinY = state.spinY;
+      rotateStartSpinX = state.spinX;
+      const { halfW, halfH } = measurePlaqueScreenExtents();
+      rotatePxPerRadY = clamp((halfW * 2) / Math.PI, 70, 420);
+      rotatePxPerRadX = clamp((halfH * 2) / Math.PI, 45, 280);
+      dragVelX = 0;
+      dragVelY = 0;
+      lastDragMoveTime = 0;
+      state.tPressZ = -0.1;
+    } else if (overPlaque) {
+      dragKind = 'plaque';
+      dragStartCenterX = cord.offsetX - (tmpBailOffset.x - restBailOffset.x);
+      dragStartCenterY = cord.offsetY - (tmpBailOffset.y - restBailOffset.y);
+      dragVelX = 0;
+      dragVelY = 0;
+      lastDragMoveX = event.clientX;
+      lastDragMoveY = event.clientY;
+      lastDragMoveTime = performance.now();
+      cord.beginDrag();
+      state.tPressZ = -0.16;
+    } else {
+      dragKind = 'rope';
+      grabRopeOffsetX = cord.nodes[ropeNode * 3] - tmpPointerWorld.x;
+      grabRopeOffsetY = cord.nodes[ropeNode * 3 + 1] - tmpPointerWorld.y;
+      cord.beginRopeDrag(ropeNode);
+      cord.dragRopeTo(cord.nodes[ropeNode * 3], cord.nodes[ropeNode * 3 + 1]);
+      state.tPressZ = 0;
+    }
     canvas.style.cursor = 'grabbing';
-    try { canvas.setPointerCapture?.(event.pointerId); } catch { /* ignore */ }
+    section.style.cursor = 'grabbing';
+    canvas.style.touchAction = 'none';
+    try { section.setPointerCapture?.(event.pointerId); } catch { /* ignore */ }
+  };
+
+  const settlePlaqueSpinFace = () => {
+    const spin = state.spinY;
+    const oldTotal = state.flipY + spin;
+    flipped = !flipped;
+    const newFace = flipped ? Math.PI : 0;
+    let residual = oldTotal - newFace;
+    while (residual > Math.PI) residual -= Math.PI * 2;
+    while (residual < -Math.PI) residual += Math.PI * 2;
+    state.flipY = newFace;
+    state.spinY = residual;
+    if (flipped && emailHovered) {
+      emailHovered = false;
+      repaintFace(true);
+    }
+  };
+
+  const finishPlaqueDragSpin = () => {
+    const spin = state.spinY;
+    dragVelX = 0;
+    dragVelY = 0;
+    lastDragMoveTime = 0;
+    const spinMomentum = Math.abs(spin) + Math.abs(state.spinVelY) * 0.16;
+    if (spinMomentum > Math.PI * 0.44) {
+      settlePlaqueSpinFace();
+    }
+  };
+
+  const finishPlaqueRotateDrag = () => {
+    const spin = state.spinY;
+    dragVelX = 0;
+    dragVelY = 0;
+    lastDragMoveTime = 0;
+    state.spinVelY = 0;
+    state.spinVelX = 0;
+    if (Math.abs(spin) >= Math.PI * 0.5) {
+      settlePlaqueSpinFace();
+    }
   };
 
   const onCanvasPointerUp = (event) => {
-    if (!dragging) return;
-    dragging = false;
+    if (!dragKind) return;
+    const kind = dragKind;
+    const moved = dragMoved;
+    dragKind = null;
+    cord.release();
     state.tPressZ = 0;
-    state.dragX = 0;
-    state.dragY = 0;
     canvas.style.cursor = '';
-    if (!dragMoved) {
+    section.style.cursor = '';
+    canvas.style.touchAction = '';
+    if (!moved && (kind === 'plaque' || kind === 'plaque-rotate')) {
+      dragVelX = 0;
+      dragVelY = 0;
+      lastDragMoveTime = 0;
       if (hitTestEmail(event.clientX, event.clientY)) {
         window.location.href = 'mailto:wh18307094479@gmail.com';
       } else if (hitTestPlaque(event.clientX, event.clientY)) {
@@ -2048,38 +2625,51 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
           repaintFace(true);
         }
       }
+    } else if (kind === 'plaque') {
+      finishPlaqueDragSpin();
+    } else if (kind === 'plaque-rotate') {
+      finishPlaqueRotateDrag();
+    } else {
+      dragVelX = 0;
+      dragVelY = 0;
+      lastDragMoveTime = 0;
     }
   };
 
+  const cancelDrag = () => {
+    if (!dragKind) return;
+    dragKind = null;
+    dragMoved = false;
+    dragVelX = 0;
+    dragVelY = 0;
+    lastDragMoveTime = 0;
+    cord.release();
+    state.tPressZ = 0;
+    canvas.style.cursor = '';
+    section.style.cursor = '';
+    canvas.style.touchAction = '';
+  };
+
   const onSectionPointerLeave = () => {
+    if (dragKind) return;
     state.trx = BASE_RX;
     state.try = BASE_RY;
     state.tpx = 0;
     state.tpy = 0;
-    pointerWorldValid = false;
-    pointerBrushVx = 0;
-    pointerBrushVy = 0;
+    section.style.cursor = '';
+    canvas.style.cursor = '';
     if (emailHovered) {
       emailHovered = false;
       repaintFace(true);
     }
   };
 
-  const onWindowScroll = () => {
-    const sy = window.scrollY || 0;
-    const dy = sy - lastScrollY;
-    lastScrollY = sy;
-    if (!visible || reduceMotion) return;
-    scrollImpulseX = clamp(scrollImpulseX + dy * 0.045, -18, 18);
-    scrollImpulseZ = clamp(scrollImpulseZ - Math.abs(dy) * 0.022, -9, 9);
-  };
-
   section.addEventListener('pointermove', onSectionPointerMove, { passive: true });
   section.addEventListener('pointerleave', onSectionPointerLeave, { passive: true });
-  canvas.addEventListener('pointerdown', onCanvasPointerDown);
+  section.addEventListener('pointerdown', onCanvasPointerDown);
   window.addEventListener('pointerup', onCanvasPointerUp);
+  window.addEventListener('pointercancel', cancelDrag);
   window.addEventListener('resize', resize, { passive: true });
-  window.addEventListener('scroll', onWindowScroll, { passive: true });
 
   let lastFrameMs = performance.now();
   const tick = (now) => {
@@ -2091,31 +2681,82 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
     lastFrameMs = now;
     const t = now * 0.001;
 
-    // Heavyweight inertial spring-damped solid-titanium physics
+    // Heavyweight inertial spring-damped solid-titanium orientation
     const targetFlipY = flipped ? Math.PI : 0;
-    state.flipY += (targetFlipY - state.flipY) * 0.082;
-    state.rx += (state.trx + state.dragX - state.rx) * 0.085;
-    state.ry += (state.try + state.dragY - state.ry) * 0.085;
-    state.pressZ += (state.tPressZ - state.pressZ) * 0.18;
-    state.px += (state.tpx - state.px) * 0.075;
-    state.py += (state.tpy - state.py) * 0.075;
+    state.flipY += (targetFlipY - state.flipY) * (1 - Math.exp(-5.1 * dt));
+    state.rx += (state.trx - state.rx) * (1 - Math.exp(-5.3 * dt));
+    state.ry += (state.try - state.ry) * (1 - Math.exp(-5.3 * dt));
+    state.pressZ += (state.tPressZ - state.pressZ) * (1 - Math.exp(-12 * dt));
+    state.px += (state.tpx - state.px) * (1 - Math.exp(-4.7 * dt));
+    state.py += (state.tpy - state.py) * (1 - Math.exp(-4.7 * dt));
 
-    const floatY = Math.sin(t * 0.92) * 0.042;
+    // Z-axis drag response: horizontal drag velocity twists the hanging plaque
+    // around its vertical swivel axis (and vertical drag adds a subtle pitch).
+    // Slow drags reposition with a gentle 3D lean; a fast horizontal swipe turns
+    // it past edge-on and settles onto the opposite face on release.
+    const draggingPlaque = dragKind === 'plaque' && dragMoved;
+    const rotatingPlaque = dragKind === 'plaque-rotate' && dragMoved;
+    if (draggingPlaque && now - lastDragMoveTime > 110) {
+      dragVelX *= Math.exp(-16 * dt);
+      dragVelY *= Math.exp(-16 * dt);
+    }
+    const targetSpinY = draggingPlaque ? clamp(dragVelX * 1.05, -2.35, 2.35) : 0;
+    const targetSpinX = draggingPlaque ? clamp(-dragVelY * 0.55, -0.42, 0.42) : 0;
+    if (rotatingPlaque) {
+      // Direct 1:1 rim drag controls yaw/pitch in real time.
+      state.spinVelY = 0;
+      state.spinVelX = 0;
+    } else if (draggingPlaque) {
+      state.spinVelY += ((targetSpinY - state.spinY) * 95 - state.spinVelY * 15) * dt;
+      state.spinY = clamp(state.spinY + state.spinVelY * dt, -2.45, 2.45);
+      state.spinVelX += ((targetSpinX - state.spinX) * 55 - state.spinVelX * 12) * dt;
+      state.spinX = clamp(state.spinX + state.spinVelX * dt, -0.48, 0.48);
+    } else {
+      state.spinVelY += ((0 - state.spinY) * 40 - state.spinVelY * 10) * dt;
+      state.spinY = clamp(state.spinY + state.spinVelY * dt, -Math.PI, Math.PI);
+      state.spinVelX += ((0 - state.spinX) * 40 - state.spinVelX * 9.5) * dt;
+      state.spinX = clamp(state.spinX + state.spinVelX * dt, -0.5, 0.5);
+    }
+
+    if (clipDirty) syncClipGeometry();
+
+    const prevBailX = restBailWorldX + cord.offsetX;
+    const prevBailY = restBailWorldY + cord.offsetY;
+    const ropeDx = prevBailX - ropeTopAnchor.x;
+    const ropeDy = Math.max(0.35, ropeTopAnchor.y - prevBailY);
+    const ropeAngle = Math.atan2(ropeDx, ropeDy);
+    const swingTarget = clamp(
+      ropeAngle * 0.42 + clamp(cord.velocityX * 0.028, -0.18, 0.18),
+      -0.3,
+      0.3,
+    );
+    state.swingVel += ((swingTarget - state.swing) * 46 - state.swingVel * 8.5) * dt;
+    state.swing = clamp(state.swing + state.swingVel * dt, -0.36, 0.36);
+
     const idleX = Math.sin(t * 0.55) * 0.022;
     const idleY = Math.cos(t * 0.44) * 0.036;
-    const pendulumX = Math.sin(t * 0.72) * 0.036 + state.ry * 0.14;
-    const pendulumRz = -pendulumX * 0.065;
+    const poseRx = state.rx + idleX + state.spinX;
+    const poseRy = state.ry + state.flipY + idleY + state.spinY;
+    plaqueGroup.rotation.set(poseRx, poseRy, state.swing);
+    updatePlaqueBounds();
 
-    plaqueGroup.position.set(pendulumX, floatY, state.pressZ);
-    plaqueGroup.rotation.set(state.rx + idleX, state.ry + state.flipY + idleY, pendulumRz);
+    // Unified XPBD rope + heavy plaque: dragging either the plaque or a rope
+    // node lets gravity, elasticity and damping settle the system continuously.
+    const bailZ = restBailWorldZ + state.pressZ;
+    cord.step(dt);
 
-    // Step 18-node Verlet braided cord physics attached from .folio-clip jaw -> plaque titanium bail!
-    stepRopePhysics(dt, t);
+    // Pivot the plaque around its simulated bail point so the cord always meets
+    // the titanium bail ring while the body swings and tilts naturally.
+    syncPlaquePose(bailZ, poseRx, poseRy, state.swing);
+    syncRopeNodes(bailZ);
+    updateRopeGeometry();
+    updateClipCordOverlay();
 
-    // Sync contact shadow softly with ingot tilt, flip thickness & hovering float
-    const faceSin = Math.abs(Math.cos(state.ry + state.flipY));
-    contactShadow.position.x = -state.ry * 0.35;
-    contactShadow.scale.set(0.55 + 0.45 * faceSin, 1 - floatY * 0.5, 1);
+    // Sync contact shadow softly with ingot tilt, flip thickness and displacement
+    const faceSin = Math.abs(Math.cos(state.ry + state.flipY + state.spinY));
+    contactShadow.position.x = plaqueGroup.position.x - state.ry * 0.25;
+    const shadowSpread = 1 + Math.min(0.45, Math.hypot(cord.offsetX, cord.offsetY) * 0.14);
+    contactShadow.scale.set((0.55 + 0.45 * faceSin) * shadowSpread, 1, 1);
 
     // Update dithered GLSL studio backdrop & reactive rim accents
     const ch = emailHovered ? 'email' : activeChannel;
@@ -2141,17 +2782,29 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
     ledMat.emissiveIntensity = 1.9 + ledPulse * 0.95;
     ledHalo.intensity = 0.5 + ledPulse * 0.3;
 
-    renderer.render(scene, camera);
+    renderAll();
     rafId = requestAnimationFrame(tick);
   };
 
   const startLoop = () => {
+    clipDirty = true;
     if (reduceMotion) {
-      renderer.render(scene, camera);
+      renderAll();
       return;
     }
     if (!rafId && visible) rafId = requestAnimationFrame(tick);
   };
+
+  const markClipDirty = () => { clipDirty = true; };
+  window.addEventListener('scroll', markClipDirty, { passive: true });
+  let clipObs = null;
+  if (typeof MutationObserver !== 'undefined') {
+    const aboutEl = document.getElementById('about');
+    if (aboutEl) {
+      clipObs = new MutationObserver(markClipDirty);
+      clipObs.observe(aboutEl, { attributes: true, attributeFilter: ['style'] });
+    }
+  }
 
   let resizeObs = null;
   if (typeof ResizeObserver !== 'undefined') {
@@ -2166,7 +2819,7 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
     if (warmedUp) return;
     warmedUp = true;
     renderer.compile(scene, camera);
-    renderer.render(scene, camera);
+    renderAll();
   };
 
   let observer = null;
@@ -2187,7 +2840,7 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
   return {
     resize,
     warmUp,
-    refreshLanguage() { repaintFace(true); if (reduceMotion || (warmedUp && !visible)) renderer.render(scene, camera); },
+    refreshLanguage() { clipDirty = true; repaintFace(true); if (reduceMotion || (warmedUp && !visible)) renderAll(); },
     flip() { flipped = !flipped; },
     destroy() {
       visible = false;
@@ -2197,9 +2850,15 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
       resizeObs?.disconnect();
       section.removeEventListener('pointermove', onSectionPointerMove);
       section.removeEventListener('pointerleave', onSectionPointerLeave);
-      canvas.removeEventListener('pointerdown', onCanvasPointerDown);
+      section.removeEventListener('pointerdown', onCanvasPointerDown);
       window.removeEventListener('pointerup', onCanvasPointerUp);
+      window.removeEventListener('pointercancel', cancelDrag);
       window.removeEventListener('resize', resize);
+      window.removeEventListener('scroll', markClipDirty);
+      clipObs?.disconnect();
+      clipRopeEnvMap?.dispose();
+      clipRopeRenderer?.dispose();
+      clipRopeMesh?.material?.dispose?.();
       envMap.dispose();
       renderer.dispose();
     },

@@ -1050,10 +1050,57 @@ body.envelope-3d-ready .envelope-fallback {
   pointer-events: none;
   display: block;
 }
+/* Micro CNC-milled Tiger-'王' crest set into the center of the brushed spine bridge. */
+.folio-clip .clip-crest .crest-shadow {
+  fill: rgba(2, 3, 6, 0.72);
+}
+.folio-clip .clip-crest .crest-metal {
+  fill: url(#clip-crest-metal);
+  stroke: rgba(7, 9, 13, 0.62);
+  stroke-width: 1.1;
+  stroke-linejoin: round;
+}
+/* Real 3D rope foreground pass over the spine clip lower jaw; clipped from the
+   swivel pivot (y=94/132) to just past the jaw bottom (y=130.5/132) so it hands
+   off seamlessly to the identical rope on the main Contact canvas. */
+.clip-rope-foreground {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 304px;
+  height: 126px;
+  transform: translate(-50%, -50%);
+  z-index: 9;
+  pointer-events: none;
+  display: block;
+  -webkit-clip-path: inset(71.2% 0 1.1% 0);
+  clip-path: inset(71.2% 0 1.1% 0);
+}
+@media (max-width: 760px) {
+  .clip-rope-foreground {
+    width: 222px;
+    height: 92px;
+  }
+}
+/* Fixed metal clasp, hinge-rod wrap and swivel collar that sit above the 3D rope. */
+.clip-cord-overlay {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 304px;
+  height: 126px;
+  transform: translate(-50%, -50%);
+  z-index: 10;
+  pointer-events: none;
+  display: block;
+  overflow: visible;
+}
 @media (max-width: 760px) {
   .folio-spine { height: 34px; }
   .folio-spine::before { top: 6px; bottom: 6px; }
-  .folio-clip {
+  .folio-clip,
+  .clip-rope-foreground,
+  .clip-cord-overlay {
     width: 222px;
     height: 92px;
   }
@@ -1237,6 +1284,8 @@ body.metal-3d-ready .metal-plaque-fallback {
   pointer-events: auto;
 }
 .ledger-item {
+  --channel-color: #f4cea2;
+  --channel-glow: rgba(244, 206, 162, 0.72);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -1246,24 +1295,50 @@ body.metal-3d-ready .metal-plaque-fallback {
   text-align: center;
   transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 }
+/* Channel colors mirror CHANNEL_LIGHTS in scene/metal-plaque.mjs and follow
+   the About paper stack order (indigo, gold, copper, vermilion) so the plaque
+   rim light, status LED, link text and indicator dot echo each other. */
+.ledger-item[data-contact-channel='resume'] {
+  --channel-color: #3f527c;
+  --channel-glow: rgba(96, 121, 179, 0.82);
+}
+.ledger-item[data-contact-channel='github'] {
+  --channel-color: #ccb184;
+  --channel-glow: rgba(204, 177, 132, 0.78);
+}
+.ledger-item[data-contact-channel='scholar'] {
+  --channel-color: #cd8651;
+  --channel-glow: rgba(205, 134, 81, 0.8);
+}
+.ledger-item[data-contact-channel='location'] {
+  --channel-color: #b04035;
+  --channel-glow: rgba(207, 90, 76, 0.82);
+}
 .ledger-item::after {
   content: '';
   position: absolute;
   left: 50%;
   bottom: 2px;
-  width: 4px;
-  height: 4px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
-  background: rgba(244, 206, 162, 0.85);
-  box-shadow: 0 0 10px rgba(244, 206, 162, 0.72);
+  background: var(--channel-color);
+  box-shadow:
+    0 0 8px var(--channel-glow),
+    0 0 16px var(--channel-glow);
   transform: translateX(-50%) scale(0);
   opacity: 0;
-  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease,
+    background-color 0.24s ease, box-shadow 0.24s ease;
 }
-.ledger-item:hover {
+.ledger-item:hover,
+.ledger-item:focus-within,
+.ledger-item.is-channel-active {
   transform: translateY(-2px);
 }
-.ledger-item:hover::after {
+.ledger-item:hover::after,
+.ledger-item:focus-within::after,
+.ledger-item.is-channel-active::after {
   transform: translateX(-50%) scale(1);
   opacity: 1;
 }
@@ -1272,6 +1347,7 @@ body.metal-3d-ready .metal-plaque-fallback {
   letter-spacing: 0.22em;
   text-transform: uppercase;
   color: rgba(240, 226, 206, 0.58);
+  transition: color 0.24s ease, text-shadow 0.24s ease;
 }
 body[data-language='zh'] .contact-label {
   font-family: var(--serif);
@@ -1292,10 +1368,19 @@ body[data-language='zh'] .contact-label {
   padding-bottom: 2px;
   transition: color 0.24s ease, border-color 0.24s ease, transform 0.24s ease;
 }
-.ledger-item a:hover {
-  color: var(--accent);
+.ledger-item a:hover,
+.ledger-item a:focus-visible,
+.ledger-item.is-channel-active a {
+  color: var(--channel-color);
   border-bottom-color: currentColor;
+  text-shadow: 0 0 14px var(--channel-glow);
   transform: translateY(-1px);
+}
+.ledger-item:hover .contact-label,
+.ledger-item:focus-within .contact-label,
+.ledger-item.is-channel-active .contact-label {
+  color: var(--channel-color);
+  text-shadow: 0 0 10px var(--channel-glow);
 }
 
 .site-footer {
