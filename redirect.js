@@ -59,11 +59,11 @@
       skip: 'Skip to content',
       nav: { home: 'Home', work: 'Work', about: 'About', contact: 'Contact' },
       resume: 'R\u00e9sum\u00e9',
-      hero: { title: 'Make<br><em>intelligence</em><br>usable<span class="period">.</span>', note: 'Scroll to inspect my work', lines: ['Make', 'intelligence', 'usable.'] },
+      hero: { title: 'Make<br><em>intelligence</em><br>usable<span class="period">.</span>', note: 'Welcome to my personal site', lines: ['Make', 'intelligence', 'usable.'] },
       work: { kicker: 'WORK', description: 'Selected open-source systems and photonics publications spanning inference engines, cluster serving, agent workflows and computational optics.', link: 'View project', paperLink: 'View paper', prev: 'Previous project', next: 'Next project' },
       about: {
         kicker: 'ABOUT',
-        title: 'Making digital work<br><em>more inspectable.</em>',
+        title: 'Making systems<br><em>hold up to inspection.</em>',
         p1: 'I work between models, infrastructure and their users, making complex AI systems runnable, explainable and ready for the next iteration.',
         ch1: 'Runtime & Accelerators',
         p2: 'Over the past year at Iluvatar, I have worked on model application testing across vLLM, CUDA, model runtimes and heterogeneous accelerators, from deployment and compatibility to correctness and performance regression.',
@@ -107,11 +107,11 @@
       skip: '\u8df3\u8f6c\u5230\u6b63\u6587',
       nav: { home: '\u9996\u9875', work: '\u9879\u76ee', about: '\u5173\u4e8e', contact: '\u8054\u7cfb' },
       resume: '\u7b80\u5386',
-      hero: { title: '\u8ba9<br><em>\u667a\u80fd</em><br>\u771f\u6b63\u53ef\u7528<span class="period">\u3002</span>', note: '\u5411\u4e0b\u6d4f\u89c8\u9879\u76ee', lines: ['\u8ba9', '\u667a\u80fd', '\u771f\u6b63\u53ef\u7528\u3002'] },
+      hero: { title: '\u8ba9<br><em>\u667a\u80fd</em><br>\u771f\u6b63\u53ef\u7528<span class="period">\u3002</span>', note: '\u6b22\u8fce\u6765\u5230\u6211\u7684\u4e2a\u4eba\u4e3b\u9875', lines: ['\u8ba9', '\u667a\u80fd', '\u771f\u6b63\u53ef\u7528\u3002'] },
       work: { kicker: '\u9879\u76ee', description: '\u7cbe\u9009\u5f00\u6e90\u5de5\u7a0b\u4e0e\u5149\u5b50\u5b66\u4ee3\u8868\u8bba\u6587\uff0c\u6db5\u76d6\u63a8\u7406\u5f15\u64ce\u3001\u96c6\u7fa4\u9002\u914d\u3001Agent \u534f\u4f5c\u4e0e\u8ba1\u7b97\u5149\u5b66\u3002', link: '\u67e5\u770b\u9879\u76ee', paperLink: '\u67e5\u770b\u8bba\u6587', prev: '\u4e0a\u4e00\u4e2a\u9879\u76ee', next: '\u4e0b\u4e00\u4e2a\u9879\u76ee' },
       about: {
         kicker: '\u5173\u4e8e',
-        title: '\u8ba9\u6570\u5b57\u5de5\u4f5c<br><em>\u66f4\u6613\u7406\u89e3\u3002</em>',
+        title: '\u8ba9\u7cfb\u7edf<br><em>\u7ecf\u5f97\u8d77\u68c0\u9a8c\u3002</em>',
         p1: '\u6211\u5728\u6a21\u578b\u3001\u57fa\u7840\u8bbe\u65bd\u548c\u4f7f\u7528\u8005\u4e4b\u95f4\u5de5\u4f5c\uff0c\u8ba9\u590d\u6742\u7684 AI \u7cfb\u7edf\u80fd\u88ab\u8fd0\u884c\u3001\u88ab\u89e3\u91ca\uff0c\u4e5f\u80fd\u5728\u4e0b\u4e00\u6b21\u8fed\u4ee3\u4e2d\u88ab\u91cd\u65b0\u9a8c\u8bc1\u3002',
         ch1: '\u8fd0\u884c\u65f6\u4e0e\u5f02\u6784\u7b97\u529b',
         p2: '\u8fc7\u53bb\u4e00\u5e74\uff0c\u6211\u5728\u5929\u6570\u667a\u82af\u4ece\u4e8b\u6a21\u578b\u5e94\u7528\u6d4b\u8bd5\u5f00\u53d1\uff0c\u5173\u6ce8 vLLM\u3001CUDA\u3001\u6a21\u578b\u8fd0\u884c\u65f6\u548c\u5f02\u6784\u52a0\u901f\u73af\u5883\uff0c\u4ece\u90e8\u7f72\u3001\u517c\u5bb9\u6027\u4e00\u8def\u8986\u76d6\u5230\u6b63\u786e\u6027\u548c\u6027\u80fd\u56de\u5f52\u3002',
@@ -162,6 +162,15 @@
   };
 
   const reduceMotion = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const isHandheld = (() => {
+    try {
+      const ua = navigator.userAgent || '';
+      if (/Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(ua)) return true;
+      return Boolean(window.matchMedia?.('(pointer: coarse)')?.matches && Math.min(window.innerWidth || 1280, window.innerHeight || 800) <= 820);
+    } catch {
+      return false;
+    }
+  })();
   const carousel = query('[data-carousel]');
   const dotsHost = query('[data-dots]');
   const dotsRing = query('[data-dots-ring]');
@@ -169,9 +178,70 @@
   const stageCanvas = typeof document.getElementById === 'function' ? document.getElementById('stage-canvas') : null;
   const body = document.body;
 
-  let language = (() => {
-    try { return localStorage.getItem('landing-language') === 'en' ? 'en' : 'zh'; } catch { return 'zh'; }
+  // --- Initial language: saved user choice, then IP country, with browser fallback ---
+  const IP_LANGUAGE_ENDPOINT = 'https://api.country.is/';
+  const IP_LOOKUP_TIMEOUT_MS = 1200;
+  const ZH_COUNTRY_CODES = new Set(['CN', 'HK', 'TW', 'MO']);
+  const ZH_TIMEZONE = /^(Asia\/(Shanghai|Hong_Kong|Taipei|Macau|Chongqing|Urumqi|Harbin)|PRC)$/;
+
+  const savedLanguage = (() => {
+    try {
+      const value = localStorage.getItem('landing-language');
+      return value === 'en' || value === 'zh' ? value : null;
+    } catch {
+      return null;
+    }
   })();
+
+  const detectBrowserLanguage = () => {
+    try {
+      const tags = Array.isArray(navigator.languages) && navigator.languages.length
+        ? navigator.languages
+        : [navigator.language].filter(Boolean);
+      for (const tag of tags) {
+        const normalized = String(tag).toLowerCase();
+        if (normalized.startsWith('zh')) return 'zh';
+        if (normalized.startsWith('en')) return 'en';
+      }
+      const zone = Intl.DateTimeFormat?.().resolvedOptions?.().timeZone || '';
+      if (ZH_TIMEZONE.test(zone)) return 'zh';
+      if (zone) return 'en';
+    } catch { /* fall through to Chinese */ }
+    return 'zh';
+  };
+
+  const languageFromCountryCode = (value) => {
+    if (typeof value !== 'string') return null;
+    const code = value.trim().toUpperCase();
+    if (!/^[A-Z]{2}$/.test(code)) return null;
+    return ZH_COUNTRY_CODES.has(code) ? 'zh' : 'en';
+  };
+
+  const detectLanguageByIp = async () => {
+    if (typeof fetch !== 'function' || navigator.onLine === false) return null;
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), IP_LOOKUP_TIMEOUT_MS) : 0;
+    try {
+      const response = await fetch(IP_LANGUAGE_ENDPOINT, {
+        method: 'GET',
+        mode: 'cors',
+        credentials: 'omit',
+        cache: 'no-store',
+        referrerPolicy: 'no-referrer',
+        signal: controller?.signal,
+      });
+      if (!response.ok) return null;
+      const data = await response.json();
+      return languageFromCountryCode(data?.country ?? data?.country_code);
+    } catch {
+      return null;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
+
+  let language = savedLanguage || detectBrowserLanguage();
+  let languageLocked = Boolean(savedLanguage);
   let slotCursor = 0; // Monotonic continuous slot cursor — guarantees shortest-path smooth spinning!
   let current = 0;
   let stage = null;
@@ -905,6 +975,20 @@
     renderProject();
   };
 
+  // The CRT auto-cycles while resting on Home; adopt its live project so the
+  // centered film frame, title and dots are already in sync when entering Work.
+  const syncProjectFromStage = (index) => {
+    const count = list().length;
+    if (!count) return;
+    const target = ((index % count) + count) % count;
+    if (target === current) return;
+    let delta = ((target - current) % count + count) % count;
+    if (delta > count * 0.5) delta -= count;
+    slotCursor += delta;
+    current = target;
+    renderProject();
+  };
+
   for (const btn of queryAll('[data-carousel-step]')) {
     btn.addEventListener('click', () => move(Number(btn.dataset.carouselStep) || 1));
   }
@@ -1134,7 +1218,7 @@
     const theater = query('[data-dossier-theater]');
     if (!hostLink || !envelopeCanvas) return;
     try {
-      const { initPaperEnvelope } = await import('./scene/paper-envelope.mjs?v=crt-stage-97');
+      const { initPaperEnvelope } = await import('./scene/paper-envelope.mjs?v=crt-stage-141');
       paperEnvelope = initPaperEnvelope({
         hostLink,
         canvas: envelopeCanvas,
@@ -1221,7 +1305,10 @@
     leading: language === 'zh' ? 1.08 : 0.91,
   });
 
-  query('[data-lang-toggle]')?.addEventListener('click', () => applyLanguage(language === 'zh' ? 'en' : 'zh'));
+  query('[data-lang-toggle]')?.addEventListener('click', () => {
+    languageLocked = true;
+    applyLanguage(language === 'zh' ? 'en' : 'zh');
+  });
 
   // --- Scroll & Stage Bridge ---------------------------------------------
   const sections = queryAll('main section[id]');
@@ -1234,6 +1321,28 @@
   };
 
   const aboutSectionEl = typeof document.getElementById === 'function' ? document.getElementById('about') : null;
+  let handheldPaperStarted = false;
+  let handheldMetalStarted = false;
+  const armHandheldScenes = (viewport) => {
+    if (!isHandheld) return;
+    if (!handheldPaperStarted && aboutSectionEl) {
+      if (aboutSectionEl.getBoundingClientRect().top <= viewport + 320) {
+        handheldPaperStarted = true;
+        Promise.resolve(startPaperEnvelope())
+          .then(() => paperEnvelope?.warmUp?.())
+          .catch(() => {});
+      }
+    }
+    if (!handheldMetalStarted) {
+      const contactEl = document.getElementById('contact');
+      if (contactEl && contactEl.getBoundingClientRect().top <= viewport + 200) {
+        handheldMetalStarted = true;
+        Promise.resolve(startContactExperience())
+          .then(() => metalPlaque?.warmUp?.())
+          .catch(() => {});
+      }
+    }
+  };
   const cachedVars = { dolly: '', workUi: '', workExit: '', cover: '', aboutEnter: '' };
   const setRootVar = (key, cssName, val) => {
     if (cachedVars[key] === val) return;
@@ -1244,6 +1353,7 @@
   const onScroll = () => {
     const viewport = window.innerHeight || 1;
     targetScroll = window.scrollY || 0;
+    armHandheldScenes(viewport);
     // Native scrollbar / touch scroll into CRT wakes the CRT & seats an ejected floppy automatically!
     if (stage && targetScroll > 12 && targetScroll < viewport * 1.4) {
       stage.ensureDiskInserted?.();
@@ -1406,6 +1516,7 @@
     body?.classList?.remove('booting');
   };
 
+  let workUiWasVisible = false;
   const startStage = async () => {
     if (!stageCanvas) {
       releaseBootVeil();
@@ -1415,14 +1526,23 @@
       if (!stage) releaseBootVeil();
     }, 3500);
     try {
-      const { createStage } = await import('./scene/stage.mjs?v=crt-stage-97');
+      const { createStage } = await import('./scene/stage.mjs?v=crt-stage-141');
       clearTimeout(bootFailsafe);
       let lastCrtBoot = -1;
       stage = await createStage({
         canvas: stageCanvas,
         reduceMotion,
-        onCarouselFrame: ({ position, velocity = 0, crtBoot = 0 }) => {
-          syncKineticWorkUi(position, velocity);
+        onHeroProjectChange: syncProjectFromStage,
+        onCarouselFrame: ({ position, velocity = 0, crtBoot = 0, dolly = 0 }) => {
+          // Only drive the hidden Work typography/rule canvases while Work is actually
+          // approaching or on screen (zero wasted CPU while resting on Home).
+          if (dolly > 0.58) {
+            workUiWasVisible = true;
+            syncKineticWorkUi(position, velocity);
+          } else if (workUiWasVisible) {
+            workUiWasVisible = false;
+            for (const { wrap } of slideHeaders) setSilkActive(wrap, false);
+          }
           if (Math.abs(crtBoot - lastCrtBoot) > 0.004) {
             lastCrtBoot = crtBoot;
             document.documentElement?.style.setProperty('--crt-boot', crtBoot.toFixed(3));
@@ -1481,7 +1601,7 @@
     const metalSlot = query('[data-metal-slot]');
     if (!contactSection || !metalCanvas) return;
     try {
-      const { initMetalPlaque } = await import('./scene/metal-plaque.mjs?v=crt-stage-97');
+      const { initMetalPlaque } = await import('./scene/metal-plaque.mjs?v=crt-stage-141');
       metalPlaque = initMetalPlaque({
         section: contactSection,
         canvas: metalCanvas,
@@ -1499,6 +1619,9 @@
   };
 
   const scheduleIdleWarmups = () => {
+    // Phones initialize About / Contact only as they approach (see armHandheldScenes)
+    // so entering Work only keeps the single light stage scene in memory.
+    if (isHandheld) return;
     const idle = typeof window.requestIdleCallback === 'function'
       ? (fn, delay) => setTimeout(() => window.requestIdleCallback(fn, { timeout: 600 }), delay)
       : (fn, delay) => setTimeout(fn, delay);
@@ -1510,8 +1633,17 @@
   bakeCottonPaperTile();
   applyLanguage(language, false);
   startStage();
-  startPaperEnvelope();
-  startContactExperience();
+  if (!savedLanguage) {
+    detectLanguageByIp().then((detected) => {
+      if (detected && !languageLocked && detected !== language) {
+        applyLanguage(detected, false);
+      }
+    });
+  }
+  if (!isHandheld) {
+    startPaperEnvelope();
+    startContactExperience();
+  }
   scheduleIdleWarmups();
   document.fonts?.ready?.then(() => {
     paperEnvelope?.refreshLanguage?.();
