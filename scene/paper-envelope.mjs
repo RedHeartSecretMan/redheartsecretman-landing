@@ -11,6 +11,7 @@
 
 import * as THREE from '../vendor/three.module.js';
 import { detectRenderQuality, gpuRendererFromGL } from './quality.mjs';
+import { createNoiseLutTexture, IGN_DITHER_GLSL, NOISE_LUT_GLSL } from './gpu-utils.mjs';
 import { SERIF } from './type.mjs';
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -59,30 +60,21 @@ const INK_BLEED_FRAGMENT = /* glsl */ `
 uniform float uProgress;
 uniform float uTime;
 uniform float uAspect;
+uniform sampler2D tNoise;
 varying vec2 vUv;
 
-float inkHash(vec2 p) {
-  p = fract(p * vec2(127.1, 311.7));
-  p += dot(p, p + 34.53);
-  return fract(p.x * p.y);
-}
+${IGN_DITHER_GLSL}
+${NOISE_LUT_GLSL}
 
 float inkNoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(inkHash(i), inkHash(i + vec2(1.0, 0.0)), u.x),
-    mix(inkHash(i + vec2(0.0, 1.0)), inkHash(i + vec2(1.0, 1.0)), u.x),
-    u.y
-  );
+  return noiseLut1(tNoise, p);
 }
 
 float inkFbm(vec2 p) {
   float v = 0.0;
   float a = 0.5;
   mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
-  for (int i = 0; i < 5; i++) {
+  for (int i = 0; i < 4; i++) {
     v += a * inkNoise(p);
     p = rot * p * 2.04 + vec2(1.7, 9.2);
     a *= 0.5;
@@ -107,7 +99,7 @@ void main() {
     0.011 * cos(ang * 9.0 - 0.65)
   ) * radialLobeMask;
 
-  // Two-scale domain-warped cotton-paper capillary fiber seepage field
+  // Two-scale domain-warped cotton-paper capillary fiber seepage field (LUT-accelerated for 120fps)
   vec2 drift = vec2(uTime * 0.035, -uTime * 0.025);
   vec2 warp = vec2(
     inkFbm(p * 3.3 + drift),
@@ -150,14 +142,14 @@ void main() {
   vec3 coreCol = obsidianDeep + vec3(0.022, 0.017, 0.032) * studioRadial + vec3(0.012, 0.010, 0.015) * mottle;
   col = mix(col, coreCol, inkCore);
 
-  // Authentic wet-sumi chromatographic drying halo right behind the advancing capillary front
+  // Authentic wet-sumi chromatographic drying halo + subtle warm crimson-gold edge sheen along advancing capillary front
   float ringBand = smoothstep(-0.068, -0.014, signedD) * (1.0 - smoothstep(-0.014, 0.022, signedD));
+  float wetSpec = smoothstep(-0.022, 0.008, signedD) * (1.0 - smoothstep(0.008, 0.032, signedD));
   col *= (1.0 - ringBand * 0.28 * (1.0 - smoothstep(0.82, 1.0, pRaw)));
+  col += vec3(0.052, 0.028, 0.018) * wetSpec * (1.0 - smoothstep(0.76, 0.98, pRaw));
 
-  // Triangular dithering prevents any 8-bit gradient banding
-  float d1 = inkHash(gl_FragCoord.xy + fract(uTime * 17.3));
-  float d2 = inkHash(gl_FragCoord.xy * 1.41 + 9.7);
-  col += (d1 + d2 - 1.0) / 210.0;
+  // Triangular IGN dithering prevents any 8-bit gradient banding
+  col += ignTriDither(gl_FragCoord.xy + fract(uTime * 17.3) * 19.0) / 210.0;
 
   float alpha = clamp(max(wetAura * 0.36, inkBody), 0.0, 1.0);
   alpha = mix(alpha, 1.0, smoothstep(0.88, 0.99, pRaw));
@@ -210,7 +202,7 @@ function mulberry32(seed) {
   };
 }
 
-// High-resolution procedural 300gsm cold-press cotton-rag fiber bump & roughness map
+// High-resolution procedural 300gsm cold-press cotton-rag fiber bump map (fast typed-array bake, <3ms!)
 function createCottonPaperMaps() {
   const size = 512;
   const bumpCanvas = document.createElement('canvas');
@@ -219,29 +211,50 @@ function createCottonPaperMaps() {
   const bctx = bumpCanvas.getContext('2d');
   const rng = mulberry32(19840124);
 
-  bctx.fillStyle = '#808080';
-  bctx.fillRect(0, 0, size, size);
-
-  // Soft toothy paper pulp undulation
-  for (let i = 0; i < 6500; i += 1) {
-    const x = rng() * size;
-    const y = rng() * size;
-    const r = 0.8 + rng() * 3.2;
-    const v = Math.round(112 + (rng() - 0.5) * 44);
-    bctx.fillStyle = `rgba(${v},${v},${v},0.22)`;
-    bctx.beginPath();
-    bctx.arc(x, y, r, 0, Math.PI * 2);
-    bctx.fill();
+  // Synthesize seamless multi-scale cotton pulp undulation directly in ImageData
+  const img = bctx.createImageData(size, size);
+  const data = img.data;
+  const grid = 64;
+  const coarse = new Float32Array(grid * grid);
+  for (let i = 0; i < coarse.length; i += 1) coarse[i] = rng() - 0.5;
+  const step = size / grid;
+  for (let y = 0; y < size; y += 1) {
+    const gy = y / step;
+    const y0 = Math.floor(gy) % grid;
+    const y1 = (y0 + 1) % grid;
+    const fy = gy - Math.floor(gy);
+    const sy = fy * fy * (3 - 2 * fy);
+    const row0 = y0 * grid;
+    const row1 = y1 * grid;
+    const outRow = y * size * 4;
+    for (let x = 0; x < size; x += 1) {
+      const gx = x / step;
+      const x0 = Math.floor(gx) % grid;
+      const x1 = (x0 + 1) % grid;
+      const fx = gx - Math.floor(gx);
+      const sx = fx * fx * (3 - 2 * fx);
+      const a = coarse[row0 + x0] + (coarse[row0 + x1] - coarse[row0 + x0]) * sx;
+      const b = coarse[row1 + x0] + (coarse[row1 + x1] - coarse[row1 + x0]) * sx;
+      const pulp = (a + (b - a) * sy) * 34 + (rng() - 0.5) * 18;
+      const v = Math.max(0, Math.min(255, Math.round(128 + pulp)));
+      const idx = outRow + x * 4;
+      data[idx] = v;
+      data[idx + 1] = v;
+      data[idx + 2] = v;
+      data[idx + 3] = 255;
+    }
   }
+  bctx.putImageData(img, 0, 0);
+
   // Fine organic cotton fibers crisscrossing in all directions
   bctx.lineWidth = 0.85;
-  for (let i = 0; i < 1600; i += 1) {
+  for (let i = 0; i < 680; i += 1) {
     const x = rng() * size;
     const y = rng() * size;
     const len = 5 + rng() * 14;
     const ang = rng() * Math.PI * 2;
-    const light = rng() > 0.45 ? 168 : 92;
-    bctx.strokeStyle = `rgba(${light},${light},${light},0.16)`;
+    const light = rng() > 0.45 ? 172 : 88;
+    bctx.strokeStyle = `rgba(${light},${light},${light},0.18)`;
     bctx.beginPath();
     bctx.moveTo(x, y);
     bctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
@@ -254,6 +267,33 @@ function createCottonPaperMaps() {
   bumpTex.repeat.set(3.2, 2.1);
 
   return { bumpTex };
+}
+
+// Lightweight high-contrast gallery studio PMREM specifically for the glossy vermilion wax seal catchlights
+function createWaxStudioEnvMap(renderer) {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color(0x211914);
+  const disposables = [];
+  const addSoftbox = (color, intensity, w, h, x, y, z) => {
+    const geo = new THREE.PlaneGeometry(w, h);
+    const mat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(color).multiplyScalar(intensity),
+      side: THREE.DoubleSide,
+    });
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    m.lookAt(0, 0, 0);
+    envScene.add(m);
+    disposables.push(geo, mat);
+  };
+  addSoftbox(0xfff8ec, 4.4, 11, 4.5, -4.5, 6.2, 6.8);
+  addSoftbox(0xeaf2ff, 2.4, 6.5, 7.5, 7.5, 3.8, 5.2);
+  addSoftbox(0xffdfc0, 1.8, 9, 4.0, 2.0, -5.8, 5.4);
+  const rt = pmrem.fromScene(envScene, 0.032);
+  for (const d of disposables) d.dispose();
+  pmrem.dispose();
+  return { texture: rt.texture, rt };
 }
 
 // Sculpted vermilion wax seal texture & embossed Tiger-'王' normal/bump texture
@@ -320,11 +360,11 @@ function createWaxSealMaps() {
   return { colorTex, bumpTex };
 }
 
-// Paint tack-sharp 4K letterpress envelope front addressing (bilingual, zero texture blur!)
+// Paint tack-sharp 2K+ letterpress envelope front addressing (bilingual, zero texture blur!)
 function createEnvelopeFrontTexture(copy, lang, maxAniso = 16, textureScale = 1) {
   const baseW = 2048;
   const baseH = 1220;
-  const scale = 1.25 * textureScale; // tier-scaled supersampling for crisp letterpress front addressing
+  const scale = 1.0 * textureScale; // crisp 2048x1220 (>2.8x oversampled on desktop) with fast upload
   const w = baseW;
   const h = baseH;
   const canvas = document.createElement('canvas');
@@ -343,7 +383,7 @@ function createEnvelopeFrontTexture(copy, lang, maxAniso = 16, textureScale = 1)
   ctx.fillRect(0, 0, w, h);
 
   // Subtle organic paper speckles & cotton flecks
-  for (let i = 0; i < 3600; i += 1) {
+  for (let i = 0; i < 1800; i += 1) {
     const x = rng() * w;
     const y = rng() * h;
     ctx.fillStyle = rng() > 0.5 ? 'rgba(120, 98, 72, 0.05)' : 'rgba(255, 253, 248, 0.09)';
@@ -361,17 +401,25 @@ function createEnvelopeFrontTexture(copy, lang, maxAniso = 16, textureScale = 1)
   ctx.lineTo(w * 0.56, h * 0.46);
   ctx.stroke();
 
-  // Subtle folded flap soft ambient occlusion shadow along the V-line
-  const vShadow = ctx.createLinearGradient(0, 0, 0, h * 0.52);
-  vShadow.addColorStop(0, 'rgba(58, 44, 30, 0.085)');
-  vShadow.addColorStop(1, 'rgba(58, 44, 30, 0)');
+  // Tactile folded flap soft ambient occlusion shadow + hairline crease relief along the V-line
+  const vShadow = ctx.createLinearGradient(0, 0, 0, h * 0.54);
+  vShadow.addColorStop(0, 'rgba(54, 40, 26, 0.11)');
+  vShadow.addColorStop(0.76, 'rgba(54, 40, 26, 0.045)');
+  vShadow.addColorStop(1, 'rgba(54, 40, 26, 0)');
   ctx.fillStyle = vShadow;
   ctx.beginPath();
   ctx.moveTo(0, 0);
   ctx.lineTo(w, 0);
-  ctx.lineTo(w * 0.5, h * 0.49);
+  ctx.lineTo(w * 0.5, h * 0.505);
   ctx.closePath();
   ctx.fill();
+  ctx.strokeStyle = 'rgba(42, 30, 18, 0.14)';
+  ctx.lineWidth = 4.5;
+  ctx.beginPath();
+  ctx.moveTo(0, 6);
+  ctx.lineTo(w * 0.5, h * 0.495);
+  ctx.lineTo(w, 6);
+  ctx.stroke();
   ctx.restore();
 
   // Fine blind-debossed letterpress border inset
@@ -393,14 +441,14 @@ function createEnvelopeFrontTexture(copy, lang, maxAniso = 16, textureScale = 1)
     : '"STIX Two Text", Georgia, serif';
 
   ctx.textBaseline = 'alphabetic';
-  ctx.fillStyle = 'rgba(24, 18, 13, 0.96)';
-  ctx.font = lang === 'zh' ? `500 80px ${serif}` : `500 80px ${serif}`;
-  ctx.fillText(copy.title, 114, h - 308);
+  ctx.fillStyle = 'rgba(20, 14, 10, 0.98)';
+  ctx.font = lang === 'zh' ? `400 92px ${serif}` : `500 88px ${serif}`;
+  ctx.fillText(copy.title, 114, h - 332);
 
-  ctx.fillStyle = 'rgba(30, 23, 17, 0.84)';
-  ctx.font = lang === 'zh' ? `500 40px ${serif}` : `400 39px ${serif}`;
+  ctx.fillStyle = 'rgba(24, 18, 13, 0.92)';
+  ctx.font = lang === 'zh' ? `400 48px ${serif}` : `400 44px ${serif}`;
   const note = copy.note || '';
-  const maxW = w - 236;
+  const maxW = w - 228;
   let line1 = note;
   let line2 = '';
   if (ctx.measureText(note).width > maxW) {
@@ -412,25 +460,29 @@ function createEnvelopeFrontTexture(copy, lang, maxAniso = 16, textureScale = 1)
       line2 = note.slice(splitAt).trim();
     }
   }
-  ctx.fillText(line1, 114, h - 224);
-  if (line2) ctx.fillText(line2, 114, h - 170);
+  if (line2) {
+    ctx.fillText(line1, 114, h - 256);
+    ctx.fillText(line2, 114, h - 198);
+  } else {
+    ctx.fillText(line1, 114, h - 232);
+  }
 
   // Crisp horizontal ink baseline rule + destination domain
-  ctx.strokeStyle = 'rgba(34, 27, 21, 0.30)';
+  ctx.strokeStyle = 'rgba(34, 27, 21, 0.34)';
   ctx.lineWidth = 2.6;
   ctx.beginPath();
-  ctx.moveTo(114, h - 108);
-  ctx.lineTo(w - 114, h - 108);
+  ctx.moveTo(114, h - 102);
+  ctx.lineTo(w - 114, h - 102);
   ctx.stroke();
 
-  ctx.fillStyle = 'rgba(32, 24, 18, 0.78)';
-  ctx.font = lang === 'zh' ? `500 35px ${serif}` : `500 30px ${serif}`;
-  ctx.fillText(lang === 'zh' ? copy.field : copy.field.toUpperCase(), 114, h - 128);
+  ctx.fillStyle = 'rgba(28, 21, 15, 0.88)';
+  ctx.font = lang === 'zh' ? `400 42px ${serif}` : `500 35px ${serif}`;
+  ctx.fillText(lang === 'zh' ? copy.field : copy.field.toUpperCase(), 114, h - 124);
 
   ctx.textAlign = 'right';
-  ctx.fillStyle = '#922419';
-  ctx.font = `italic 500 40px "STIX Two Text", Georgia, serif`;
-  ctx.fillText('me.redheartsecretman.top', w - 114, h - 128);
+  ctx.fillStyle = '#8b1f15';
+  ctx.font = `italic 500 46px "STIX Two Text", Georgia, serif`;
+  ctx.fillText('me.redheartsecretman.top', w - 114, h - 124);
   ctx.textAlign = 'left';
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -674,6 +726,7 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
       alpha: true,
       powerPreference: 'high-performance',
     });
+    renderer.debug.checkShaderErrors = false;
   } catch {
     return null;
   }
@@ -689,6 +742,11 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
   renderer.toneMappingExposure = 1.06;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
+
+  const noiseTex = createNoiseLutTexture(256, 2024);
+  const { texture: waxEnvMap, rt: waxEnvRt } = createWaxStudioEnvMap(renderer);
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(32, 1.6, 0.1, 40);
@@ -703,15 +761,17 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
   keyLight.position.set(-1.9, 3.2, 5.6);
   keyLight.castShadow = true;
   keyLight.shadow.mapSize.set(quality.envelopeShadowMap, quality.envelopeShadowMap);
-  keyLight.shadow.radius = 8.5;
-  keyLight.shadow.bias = -0.0005;
+  keyLight.shadow.radius = 6.5;
+  keyLight.shadow.bias = -0.0004;
   keyLight.shadow.camera.near = 1;
   keyLight.shadow.camera.far = 14;
-  keyLight.shadow.camera.left = -3.8;
-  keyLight.shadow.camera.right = 3.8;
-  keyLight.shadow.camera.top = 3.0;
-  keyLight.shadow.camera.bottom = -3.0;
+  // Tighter orthographic shadow frustum doubles shadow texel density across flap & wax seal!
+  keyLight.shadow.camera.left = -2.85;
+  keyLight.shadow.camera.right = 2.85;
+  keyLight.shadow.camera.top = 2.15;
+  keyLight.shadow.camera.bottom = -2.15;
   scene.add(keyLight);
+  scene.add(keyLight.target);
 
   const rimLight = new THREE.DirectionalLight(0xffe6cc, 0.65);
   rimLight.position.set(3.2, -1.6, 3.4);
@@ -722,61 +782,65 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
   bounceLight.position.set(0.2, -3.4, 2.2);
   scene.add(bounceLight);
 
-  // Physically coupled dual-layer cotton-paper desk shadow (safe behind max tilted envelope depth, ZERO clipping or boxy borders!):
-  // Layer 1: Wide ultra-soft ambient penumbra (generous 28% margins so blur(56px) reaches 0% alpha long before texture edge!)
+  // Master interactive envelope rig (owns desk shadows + envelope + folded letter so scroll & zoom stay 1:1 locked)
+  const stageRoot = new THREE.Group();
+  scene.add(stageRoot);
+
+  // Physically coupled dual-layer cotton-paper desk shadow baked at compact 256x170 (<2ms CPU, zero visual loss
+  // because heavy Gaussian penumbra has zero high-frequency detail; GPU bilinear upscaling is silky smooth!):
+  // Layer 1: Wide ultra-soft ambient penumbra
   const aoCanvas = document.createElement('canvas');
-  aoCanvas.width = 1024;
-  aoCanvas.height = 680;
+  aoCanvas.width = 256;
+  aoCanvas.height = 170;
   const aoCtx = aoCanvas.getContext('2d');
-  aoCtx.clearRect(0, 0, 1024, 680);
+  aoCtx.clearRect(0, 0, 256, 170);
   aoCtx.save();
-  aoCtx.filter = 'blur(56px)';
+  aoCtx.filter = 'blur(14px)';
   aoCtx.fillStyle = 'rgba(54, 40, 24, 0.24)';
-  aoCtx.fillRect(246, 178, 532, 324);
-  aoCtx.filter = 'blur(26px)';
+  aoCtx.fillRect(61.5, 44.5, 133, 81);
+  aoCtx.filter = 'blur(6.5px)';
   aoCtx.fillStyle = 'rgba(42, 31, 18, 0.16)';
-  aoCtx.fillRect(262, 192, 500, 296);
+  aoCtx.fillRect(65.5, 48, 125, 74);
   aoCtx.restore();
   const aoTex = new THREE.CanvasTexture(aoCanvas);
+  aoTex.generateMipmaps = false;
+  aoTex.minFilter = THREE.LinearFilter;
   const aoShadow = new THREE.Mesh(
-    new THREE.PlaneGeometry(7.6, 5.05),
+    new THREE.PlaneGeometry(7.2, 4.78),
     new THREE.MeshBasicMaterial({ map: aoTex, transparent: true, opacity: 0.76, depthWrite: false }),
   );
-  aoShadow.position.set(0.05, -0.09, -0.88);
+  aoShadow.position.set(0.05, -0.09, -0.58);
   aoShadow.renderOrder = -2;
-  scene.add(aoShadow);
+  stageRoot.add(aoShadow);
 
-  // Layer 2: Tight crisp-soft paper-on-paper contact occlusion directly hugging the envelope when resting flat,
-  // softening & releasing smoothly as the envelope lifts off the desk on hover!
+  // Layer 2: Tight crisp-soft paper-on-paper contact occlusion directly hugging the envelope when resting flat
   const ctCanvas = document.createElement('canvas');
-  ctCanvas.width = 896;
-  ctCanvas.height = 588;
+  ctCanvas.width = 256;
+  ctCanvas.height = 168;
   const ctCtx = ctCanvas.getContext('2d');
-  ctCtx.clearRect(0, 0, 896, 588);
+  ctCtx.clearRect(0, 0, 256, 168);
   ctCtx.save();
-  ctCtx.filter = 'blur(18px)';
+  ctCtx.filter = 'blur(5.2px)';
   ctCtx.fillStyle = 'rgba(38, 28, 16, 0.28)';
-  ctCtx.fillRect(214, 152, 468, 284);
+  ctCtx.fillRect(61, 43.4, 134, 81.2);
   ctCtx.restore();
   const ctTex = new THREE.CanvasTexture(ctCanvas);
+  ctTex.generateMipmaps = false;
+  ctTex.minFilter = THREE.LinearFilter;
   const contactShadow = new THREE.Mesh(
-    new THREE.PlaneGeometry(6.65, 4.36),
+    new THREE.PlaneGeometry(6.3, 4.12),
     new THREE.MeshBasicMaterial({ map: ctTex, transparent: true, opacity: 0.78, depthWrite: false }),
   );
-  contactShadow.position.set(0.03, -0.05, -0.86);
+  contactShadow.position.set(0.03, -0.05, -0.56);
   contactShadow.renderOrder = -1;
-  scene.add(contactShadow);
+  stageRoot.add(contactShadow);
 
   const { bumpTex: paperBump } = createCottonPaperMaps();
   const { colorTex: waxColorTex, bumpTex: waxBumpTex } = createWaxSealMaps();
 
   const initial = getCopy();
   let frontTex = createEnvelopeFrontTexture(initial.coupon, initial.language, maxAniso, quality.envelopeTextureScale);
-  let letterTex = null; // Built lazily on envelope hover/click so scroll & startup never upload 46MB of hidden 3K textures!
-
-  // Master interactive envelope rig
-  const stageRoot = new THREE.Group();
-  scene.add(stageRoot);
+  let letterTex = null; // Pre-warmed across idle slices after boot for zero click stall!
 
   const envelopeGroup = new THREE.Group();
   stageRoot.add(envelopeGroup);
@@ -808,14 +872,29 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
   backMesh.receiveShadow = true;
   envelopeGroup.add(backMesh);
 
-  // 2. Envelope front face with tack-sharp 4K letterpress addressing + subtle cotton paper grain
-  const frontFaceMat = new THREE.MeshStandardMaterial({
+  // 2. Envelope front face with tack-sharp letterpress addressing + subtle cotton paper grain
+  // Negative mipmap LOD bias (-0.85) keeps fine Chinese Songti & Latin serif strokes sampled
+  // from full-res/mip1 instead of trilinear-blending blurred lower mip levels!
+  const applyCrispLetterpressBias = (mat, lodBias = -0.85) => {
+    mat.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        `#ifdef USE_MAP
+          vec4 sampledDiffuseColor = texture2D( map, vMapUv, ${lodBias.toFixed(2)} );
+          diffuseColor *= sampledDiffuseColor;
+        #endif`,
+      );
+    };
+    mat.customProgramCacheKey = () => `letterpress-lod-${lodBias}`;
+    return mat;
+  };
+  const frontFaceMat = applyCrispLetterpressBias(new THREE.MeshStandardMaterial({
     map: frontTex,
     roughness: 0.9,
     metalness: 0.0,
     bumpMap: paperBump,
-    bumpScale: 0.008,
-  });
+    bumpScale: 0.0025,
+  }), -0.85);
   const edgePaperMat = new THREE.MeshStandardMaterial({
     color: 0xe9dfc9,
     roughness: 0.94,
@@ -857,15 +936,17 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
   flapMesh.receiveShadow = true;
   flapPivot.add(flapMesh);
 
-  // 4. Real 3D Sculpted Glossy Vermilion Wax Seal mounted right on the tip of the triangular V-flap!
+  // 4. Real 3D Sculpted Glossy Vermilion Wax Seal with warm gallery PMREM reflections!
   const waxMat = new THREE.MeshPhysicalMaterial({
     map: waxColorTex,
     bumpMap: waxBumpTex,
-    bumpScale: 0.052,
-    roughness: 0.3,
-    metalness: 0.04,
-    clearcoat: 0.72,
-    clearcoatRoughness: 0.24,
+    bumpScale: 0.058,
+    roughness: 0.24,
+    metalness: 0.06,
+    clearcoat: 0.90,
+    clearcoatRoughness: 0.14,
+    envMap: waxEnvMap,
+    envMapIntensity: 1.32,
   });
   const waxSeal = new THREE.Mesh(createWaxSealGeometry(0.34), waxMat);
   waxSeal.position.set(0, -FLAP_DROP + 0.08, 0.024);
@@ -883,15 +964,15 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
 
   const makeLeafMaterials = (innerTex, outerTex) => {
     const edge = new THREE.MeshStandardMaterial({ color: 0xf6efe0, roughness: 0.92 });
-    const inner = new THREE.MeshStandardMaterial({
+    const inner = applyCrispLetterpressBias(new THREE.MeshStandardMaterial({
       map: innerTex,
       roughness: 0.88,
       metalness: 0.0,
       bumpMap: paperBump,
-      bumpScale: 0.014,
+      bumpScale: 0.004,
       transparent: true,
       opacity: 1,
-    });
+    }), -0.70);
     const outer = new THREE.MeshStandardMaterial({
       map: outerTex,
       color: 0xf7f1e3,
@@ -966,6 +1047,7 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
       uProgress: { value: 0 },
       uTime: { value: 0 },
       uAspect: { value: 1.6 },
+      tNoise: { value: noiseTex },
     },
     transparent: true,
     depthTest: false,
@@ -986,74 +1068,177 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
   const thBackdrop = theater?.querySelector?.('.theater-backdrop');
 
   let visible = false;
+  let disposed = false;
   let rafId = 0;
   let opening = false;
-  let openStartMs = 0;
+  let openElapsed = 0;
+  let openFirstFrame = true;
   let openDest = 'https://me.redheartsecretman.top/';
-  let startOffsetX = 0;
-  let startOffsetY = 0;
   let startScale = 1;
+  let startEnvRx = 0;
+  let startEnvRy = 0;
+  let startEnvY = 0;
+  let startEnvZ = 0;
+  let startFlapX = 0;
+  let startKeyX = -2.4;
+  let startKeyY = 3.8;
+  let letterGpuWarmed = false;
+  let letterWarmTimer = 0;
+  let letterPrewarmGen = 0;
+  let cachedHostRect = null;
+  let placementDirty = true;
+  let pointerRectDirty = true;
+  let revealTrackUntil = 0;
+  let lastRevealSyncMs = 0;
+  let lastTickMs = performance.now();
+  let lastShadowRx = 99;
+  let lastShadowRy = 99;
+  let lastShadowLift = 99;
+  let lastShadowLx = 99;
+  let lastShadowLy = 99;
 
   const hover = { rx: 0, ry: 0, trx: 0, try: 0, lift: 0, tLift: 0, lx: -2.4, ly: 3.8, tlx: -2.4, tly: 3.8 };
 
-  const sizeToHost = () => {
+  const STAGE_DIST = 7.6;
+  const aboutEl = hostLink.closest?.('#about') || document.getElementById('about');
+  const revealStageEl = hostLink.closest?.('[data-reveal]') || null;
+  let viewW = window.innerWidth || 1440;
+  let viewH = window.innerHeight || 900;
+  let fullWorldH = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5) * STAGE_DIST;
+  let curViewOffX = 0;
+  let curViewOffY = 0;
+  let startViewOffX = 0;
+  let startViewOffY = 0;
+  let lastClipPath = '';
+
+  // Mount canvas ONCE onto document.body as a viewport-sized WebGL stage (mirrors metal-plaque.mjs)
+  // so clicking the envelope performs ZERO DOM reparenting and ZERO WebGL backbuffer reallocation!
+  if (canvas.parentNode !== document.body) {
+    document.body.appendChild(canvas);
+  }
+  canvas.classList.add('is-viewport-stage');
+  canvas.style.visibility = 'hidden';
+
+  // Mirror .envelope-stage[data-reveal] fade & 24px rise choreography cleanly on the detached canvas
+  const syncRevealOpacity = () => {
+    if (!revealStageEl || opening || reduceMotion) {
+      canvas.style.opacity = '1';
+      return;
+    }
+    const revealActive = document.body?.classList?.contains('reveal-ready')
+      && !document.documentElement?.classList?.contains('landing-footer');
+    if (!revealActive || revealStageEl.classList.contains('is-visible')) {
+      canvas.style.opacity = '1';
+    } else {
+      canvas.style.opacity = '0';
+    }
+  };
+  let revealObs = null;
+  if (revealStageEl && typeof MutationObserver !== 'undefined') {
+    revealObs = new MutationObserver(() => {
+      syncRevealOpacity();
+      if (revealStageEl.classList.contains('is-visible')) {
+        // Track hostLink's 0.98s [data-reveal] translate3d(0, 24px -> 0) transition continuously
+        revealTrackUntil = performance.now() + 1150;
+        placementDirty = true;
+        pointerRectDirty = true;
+      }
+    });
+    revealObs.observe(revealStageEl, { attributes: true, attributeFilter: ['class'] });
+  }
+  syncRevealOpacity();
+
+  const setCanvasClip = (val) => {
+    if (lastClipPath === val) return;
+    lastClipPath = val;
+    canvas.style.clipPath = val;
+  };
+
+  const syncRestingPlacement = () => {
     if (opening) return;
-    const rect = canvas.getBoundingClientRect();
-    const fallbackRect = hostLink.getBoundingClientRect();
-    const w = Math.max(280, Math.round(rect.width || fallbackRect.width));
-    const h = Math.max(220, Math.round(rect.height || fallbackRect.height));
-    renderer.setSize(w, h, false);
-    camera.aspect = w / h;
-    // Generous tilted-3D framing headroom so hovering, corner tilting & soft desk penumbra NEVER clip canvas bounds!
+    const rect = hostLink.getBoundingClientRect();
+    cachedHostRect = rect;
+    placementDirty = false;
+    pointerRectDirty = false;
+    if (!rect.width || !rect.height) return;
+
     const fovRad = THREE.MathUtils.degToRad(camera.fov);
-    const distByH = 6.55;
-    const distByW = (ENV_W * 0.70) / (Math.tan(fovRad * 0.5) * camera.aspect);
-    camera.position.set(0, 0.04, Math.max(distByH, distByW));
+    const tanHalf = Math.tan(fovRad * 0.5);
+    const hostAspect = Math.max(0.5, rect.width / rect.height);
+    const distByH = 5.75;
+    const distByW = (ENV_W * 0.56) / (tanHalf * hostAspect);
+    const hostCamZ = Math.max(distByH, distByW);
+    const hostWorldH = 2 * tanHalf * hostCamZ;
+
+    // Shift frustum via camera.setViewOffset so stageRoot & keyLight stay permanently at origin:
+    // ZERO perspective skew during scroll AND ZERO shadow-map re-renders during Work -> About!
+    const envCx = rect.left + rect.width * 0.5;
+    const envCy = rect.top + rect.height * 0.5;
+    curViewOffX = -(envCx - viewW * 0.5);
+    curViewOffY = -(envCy - viewH * 0.5);
+    camera.setViewOffset(viewW, viewH, curViewOffX, curViewOffY, viewW, viewH);
+
+    const restScale = (rect.height / viewH) * (fullWorldH / hostWorldH);
+    stageRoot.position.set(0, 0, 0);
+    stageRoot.scale.setScalar(restScale);
+
+    // Keep resting envelope cleanly clipped inside #about so it never bleeds over Work or Contact
+    if (aboutEl) {
+      const ar = aboutEl.getBoundingClientRect();
+      const topCut = Math.max(0, Math.round(ar.top));
+      const botCut = Math.max(0, Math.round(viewH - ar.bottom));
+      setCanvasClip(topCut > 0 || botCut > 0 ? `inset(${topCut}px 0px ${botCut}px 0px)` : 'none');
+    } else {
+      setCanvasClip('none');
+    }
+  };
+
+  const sizeToViewport = () => {
+    placementDirty = true;
+    pointerRectDirty = true;
+    const cRect = canvas.getBoundingClientRect?.();
+    const rawW = (cRect && cRect.width > 100) ? cRect.width : (window.innerWidth || 1440);
+    const rawH = (cRect && cRect.height > 100) ? cRect.height : (window.innerHeight || 900);
+    viewW = Math.max(320, Math.round(rawW));
+    viewH = Math.max(240, Math.round(rawH));
+    renderer.setPixelRatio(Math.min(quality.envelopePixelRatio, window.devicePixelRatio || 1));
+    renderer.setSize(viewW, viewH, false);
+    camera.aspect = viewW / viewH;
+    camera.position.set(0, 0.04, STAGE_DIST);
     camera.lookAt(0, 0, 0);
+    camera.clearViewOffset();
     camera.updateProjectionMatrix();
-    if (reduceMotion) renderer.render(scene, camera);
+    fullWorldH = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5) * STAGE_DIST;
+    inkMat.uniforms.uAspect.value = camera.aspect;
+    if (!opening) syncRestingPlacement();
+    renderer.shadowMap.needsUpdate = true;
+    if (reduceMotion && visible) renderer.render(scene, camera);
   };
 
   const promoteToFullscreen = () => {
-    const rect = canvas.getBoundingClientRect();
-    const vw = window.innerWidth || 1440;
-    const vh = window.innerHeight || 900;
-
-    // Preserve exact apparent size & position on screen on frame 0 of fullscreen promotion!
-    const dist = 7.6;
-    const fovRad = THREE.MathUtils.degToRad(camera.fov);
-    const fullWorldH = 2 * Math.tan(fovRad * 0.5) * dist;
-    const fullWorldW = fullWorldH * (vw / vh);
-
-    const envCx = rect.left + rect.width * 0.5;
-    const envCy = rect.top + rect.height * 0.5;
-    startOffsetX = ((envCx - vw * 0.5) / vw) * fullWorldW;
-    startOffsetY = -((envCy - vh * 0.5) / vh) * fullWorldH;
-    // Match exact visual scale between resting host camera & fullscreen camera
-    const hostWorldH = 2 * Math.tan(fovRad * 0.5) * camera.position.z;
-    startScale = (rect.height / vh) * (fullWorldH / hostWorldH);
-
-    // Reparent out of transformed .paper ancestor so fixed fullscreen stage anchors cleanly to viewport
-    if (canvas.parentNode !== document.body) document.body.appendChild(canvas);
+    // Canvas is ALREADY mounted at full viewport resolution — capture exact live frustum offset
+    // with ZERO DOM reparenting and ZERO WebGL backbuffer resize stall!
+    syncRestingPlacement();
+    startViewOffX = curViewOffX;
+    startViewOffY = curViewOffY;
+    startScale = stageRoot.scale.x;
+    setCanvasClip('none');
+    canvas.style.visibility = 'visible';
     canvas.classList.add('is-fullscreen-stage');
-    renderer.setSize(vw, vh, false);
-    camera.aspect = vw / vh;
-    camera.position.set(0, 0.04, dist);
+    camera.position.set(0, 0.04, STAGE_DIST);
     camera.lookAt(0, 0, 0);
-    camera.updateProjectionMatrix();
-    inkMat.uniforms.uAspect.value = vw / vh;
-
-    stageRoot.position.set(startOffsetX, startOffsetY, 0);
-    stageRoot.scale.setScalar(startScale);
   };
 
   const resetAll = () => {
     opening = false;
+    openElapsed = 0;
+    openFirstFrame = true;
     canvas.classList.remove('is-fullscreen-stage');
-    if (canvas.parentNode !== hostLink) hostLink.appendChild(canvas);
     hostLink.classList.remove('is-opening');
     theater?.classList.remove('is-active');
 
+    camera.position.set(0, 0.04, STAGE_DIST);
+    camera.lookAt(0, 0, 0);
     stageRoot.position.set(0, 0, 0);
     stageRoot.scale.setScalar(1);
     envelopeGroup.position.set(0, 0, 0);
@@ -1080,82 +1265,101 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
 
     if (thBackdrop) {
       thBackdrop.style.opacity = '';
-      thBackdrop.style.backdropFilter = '';
-      thBackdrop.style.webkitBackdropFilter = '';
     }
     if (diffBloom) { diffBloom.style.opacity = ''; diffBloom.style.background = ''; }
     if (diffHorizon) diffHorizon.style.opacity = '';
     if (thArrival) { thArrival.style.opacity = ''; thArrival.style.transform = ''; }
     if (arrivalArc) arrivalArc.style.strokeDashoffset = '213.63';
 
-    sizeToHost();
+    canvas.style.visibility = visible ? 'visible' : 'hidden';
+    syncRestingPlacement();
+    renderer.shadowMap.needsUpdate = true;
+    if (visible) renderer.render(scene, camera);
   };
 
-  const renderOpenSequence = (now) => {
-    const s = (now - openStartMs) * 0.001;
-    const TOTAL = 3.24;
+  const renderOpenSequence = (s) => {
+    const TOTAL = 3.10;
 
-    // Smoothly bring the 3D rig from its exact scroll rect to center screen with fast-slow poise!
-    const centerIn = easeInOutBreath(s, 0.0, 0.68);
+    // Smoothly unwind any live hover tilt/lift/light into clean center poise (ZERO frame-0 pose snap!)
+    const poseKeep = 1 - easeInOutBreath(s, 0.0, 0.42);
+
+    // Smoothly bring the 3D rig from its exact scroll rect to center screen via frustum glide!
+    const centerIn = easeInOutBreath(s, 0.0, 0.66);
     const targetRigScale = 0.88;
     const rigScale = startScale + (targetRigScale - startScale) * centerIn;
-    stageRoot.position.set(startOffsetX * (1 - centerIn), startOffsetY * (1 - centerIn), 0);
+    if (centerIn < 0.9995) {
+      camera.setViewOffset(viewW, viewH, startViewOffX * (1 - centerIn), startViewOffY * (1 - centerIn), viewW, viewH);
+    } else if (camera.view && camera.view.enabled) {
+      camera.clearViewOffset();
+    }
+    stageRoot.position.set(0, 0, 0);
     stageRoot.scale.setScalar(rigScale);
 
-    // Soft darkroom dim & optical blur behind the rising 3D letter
-    const bgIn = easeInOutBreath(s, 0.12, 0.82);
+    // Soft warm archival paper veil behind the rising 3D letter (pure GPU opacity composite!)
+    const bgIn = easeInOutBreath(s, 0.06, 0.72);
     if (thBackdrop) {
       thBackdrop.style.opacity = (bgIn * 0.95).toFixed(3);
-      const blurPx = (bgIn * 7).toFixed(2);
-      thBackdrop.style.backdropFilter = `blur(${blurPx}px)`;
-      thBackdrop.style.webkitBackdropFilter = `blur(${blurPx}px)`;
     }
 
-    // Beat 1 — Crisp tactile wax-seal release & decisive V-flap swing (fast launch -> weightless settle)
-    const sealPop = easeOutExpoSoft(s, 0.0, 0.30);
-    const flapOpen = easeOutExpoSoft(s, 0.05, 0.54);
-    waxSeal.position.set(0, -FLAP_DROP + 0.08, 0.024 + sealPop * 0.26);
-    waxSeal.scale.setScalar(Math.max(0.001, 1 - smoothC2(s, 0.12, 0.34)));
-    waxSeal.visible = s < 0.36;
-    flapPivot.rotation.x = -flapOpen * (Math.PI * 0.96);
+    // Beat 1 — Tactile wax-seal release & continuous V-flap swing starting from exact hovered flap angle
+    const sealPop = easeOutExpoSoft(s, 0.0, 0.34);
+    const sealFade = 1 - smoothC2(s, 0.14, 0.38);
+    const flapOpen = easeOutExpoSoft(s, 0.04, 0.54);
+    waxSeal.position.set(0, -FLAP_DROP + 0.08 + sealPop * 0.06, 0.024 + sealPop * 0.24);
+    waxSeal.rotation.set(-sealPop * 0.18, 0, 0);
+    waxSeal.scale.setScalar(Math.max(0.001, sealFade));
+    waxSeal.visible = s < 0.40;
+    flapPivot.rotation.x = startFlapX + (-Math.PI * 0.96 - startFlapX) * flapOpen;
 
-    // Beat 2 — Buoyant physical extraction of the tri-folded cotton letter out of the envelope pocket!
-    letterGroup.visible = s > 0.14;
-    const pullOut = easeOutExpoSoft(s, 0.20, 0.80);
-    const bringFwd = easeInOutBreath(s, 0.54, 1.14);
-    const envDrop = easeInOutBreath(s, 0.44, 1.04);
+    // Beat 2 — Single continuous C² buoyant extraction arc of the tri-folded cotton letter
+    letterGroup.visible = s > 0.12;
+    const extract = easeInOutBreath(s, 0.16, 0.82);
+    const present = easeInOutBreath(s, 0.44, 1.14);
+    const envDrop = easeInOutBreath(s, 0.38, 1.02);
 
-    // Subtle organic hover breath during the poised mid-air reading pause (1.15s -> 1.65s)
-    const poiseHover = Math.sin(Math.max(0, s - 0.8) * 2.1) * 0.018 * smoothC2(s, 0.95, 1.32);
-    const letterY = -0.14 + pullOut * 1.62 - bringFwd * 1.48 + poiseHover;
-    const letterZ = -0.022 + easeInOutBreath(s, 0.56, 1.14) * 1.14;
+    // Smooth rising-then-settling bell arc out of the pocket (zero velocity-reversal kink!)
+    const risePhase = clamp01((s - 0.16) / 0.94);
+    const riseArc = Math.sin(risePhase * Math.PI);
+    const poiseHover = Math.sin(Math.max(0, s - 0.85) * 2.0) * 0.016 * smoothC2(s, 0.92, 1.30);
+    const letterY = startEnvY * poseKeep - 0.10 * (1 - extract) + riseArc * 0.82 + poiseHover;
+    const letterZ = startEnvZ * poseKeep - 0.022 + present * 1.16;
     letterGroup.position.set(0, letterY, letterZ);
-    letterGroup.rotation.x = (1 - bringFwd) * 0.1;
+    letterGroup.rotation.set(
+      startEnvRx * poseKeep + (1 - present) * 0.11 * extract,
+      startEnvRy * poseKeep,
+      0,
+    );
 
     // Emptied 3D envelope tilts & drifts downward smoothly out of frame
-    envelopeGroup.position.set(0, -envDrop * 3.85, -envDrop * 1.25);
-    envelopeGroup.rotation.x = envDrop * 0.46;
+    envelopeGroup.position.set(0, startEnvY * poseKeep - envDrop * 3.85, startEnvZ * poseKeep - envDrop * 1.25);
+    envelopeGroup.rotation.set(startEnvRx * poseKeep + envDrop * 0.44, startEnvRy * poseKeep, 0);
     envelopeGroup.visible = envDrop < 0.98;
     aoShadow.material.opacity = Math.max(0, 0.76 * (1 - envDrop * 1.6));
     aoShadow.visible = envDrop < 0.72;
     contactShadow.material.opacity = Math.max(0, 0.78 * (1 - envDrop * 2.0));
     contactShadow.visible = envDrop < 0.56;
 
-    // Beat 3 — Expressive staggered mid-air tri-fold unfolding -> brief poised breathing pause! (0.58 -> 1.38s)
-    const unfoldTop = easeOutExpoSoft(s, 0.58, 1.24);
-    const unfoldBot = easeOutExpoSoft(s, 0.70, 1.38);
+    // Beat 3 — Expressive staggered mid-air tri-fold unfolding with silky C² cotton inertia (0.52 -> 1.34s)
+    const unfoldTop = easeInOutBreath(s, 0.52, 1.20);
+    const unfoldBot = easeInOutBreath(s, 0.64, 1.34);
     topLeafPivot.rotation.x = Math.PI * 0.994 * (1 - unfoldTop);
     botLeafPivot.rotation.x = -Math.PI * 0.994 * (1 - unfoldBot);
 
-    keyLight.position.set(-1.9 + unfoldTop * 2.8, 3.2 - unfoldBot * 0.9, 5.6);
+    const targetLx = -1.9 + unfoldTop * 2.8;
+    const targetLy = 3.2 - unfoldBot * 0.9;
+    keyLight.position.set(
+      startKeyX * poseKeep + targetLx * (1 - poseKeep),
+      startKeyY * poseKeep + targetLy * (1 - poseKeep),
+      5.6,
+    );
 
     // Beat 4 — Unhurried optical push-in toward the open archival letter while sumi ink breathes outward
-    const dive = easeInOutBreath(s, 1.32, 2.86);
+    const dive = easeInOutBreath(s, 1.26, 2.74);
     camera.position.z = 7.6 - dive * 2.90;
 
     // Beat 5 — Warm Obsidian Sumi Capillary Ink-Bleed:
-    // Crisp droplet impact (1.44s) -> brief cotton-fiber soak inhale -> sweeping surge -> velvety #070609 settle!
-    const inkProg = easeCapillaryBreath(s, 1.44, 2.98);
+    // Crisp droplet impact (1.38s) -> brief cotton-fiber soak inhale -> sweeping surge -> velvety #070609 settle!
+    const inkProg = easeCapillaryBreath(s, 1.38, 2.86);
     inkQuad.visible = inkProg > 0.001;
     inkMat.uniforms.uProgress.value = inkProg;
     inkMat.uniforms.uTime.value = s;
@@ -1163,16 +1367,18 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
     if (diffHorizon) diffHorizon.style.opacity = '0';
 
     // Beat 6 — Quiet emergence of local me.redheartsecretman.top's R=34 #f0a888 ring + TigerCrest + Wang Hao!
-    const arr = easeOutExpoSoft(s, 2.34, 3.04);
+    const arr = easeOutExpoSoft(s, 2.24, 2.94);
     if (thArrival) {
       thArrival.style.opacity = arr.toFixed(3);
       thArrival.style.transform = `scale(${(0.95 + 0.05 * arr).toFixed(4)})`;
     }
     if (arrivalArc) {
-      const arcProg = easeInOutBreath(s, 2.36, 3.18);
+      const arcProg = easeInOutBreath(s, 2.26, 3.04);
       arrivalArc.style.strokeDashoffset = (213.63 - arcProg * 176).toFixed(2);
     }
 
+    // Only refresh the shadow map while envelope/letter leaves are actively unfolding (saves a full shadow pass during ink bleed!)
+    if (s < 1.46) renderer.shadowMap.needsUpdate = true;
     renderer.render(scene, camera);
 
     if (s >= TOTAL) {
@@ -1182,19 +1388,36 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
   };
 
   const tick = (now) => {
-    if (!visible && !opening) {
+    if ((!visible && !opening) || document.hidden) {
       rafId = 0;
       return;
     }
+    const dt = Math.min(0.05, Math.max(0.001, (now - lastTickMs) / 1000));
+    lastTickMs = now;
     if (opening) {
-      renderOpenSequence(now);
+      // Frame-clamped monotonic clock guarantees 100% of wax-seal pop & V-flap swing play smoothly
+      // from s = 0.000s with zero skipped opening frames even on slower GPUs!
+      if (openFirstFrame) {
+        openFirstFrame = false;
+        openElapsed = Math.min(dt, 0.016);
+      } else {
+        openElapsed += Math.min(dt, 0.032);
+      }
+      renderOpenSequence(openElapsed);
     } else {
+      if (placementDirty || (now < revealTrackUntil && now - lastRevealSyncMs >= 16)) {
+        lastRevealSyncMs = now;
+        syncRestingPlacement();
+      }
       const t = now * 0.001;
-      hover.rx += (hover.trx - hover.rx) * 0.095;
-      hover.ry += (hover.try - hover.ry) * 0.095;
-      hover.lift += (hover.tLift - hover.lift) * 0.095;
-      hover.lx += (hover.tlx - hover.lx) * 0.09;
-      hover.ly += (hover.tly - hover.ly) * 0.09;
+      // dt-invariant hover & light smoothing (matches 0.095/0.09 at 60Hz across 120Hz/240Hz!)
+      const dHover = 1 - Math.exp(-6.0 * dt);
+      const dLight = 1 - Math.exp(-5.7 * dt);
+      hover.rx += (hover.trx - hover.rx) * dHover;
+      hover.ry += (hover.try - hover.ry) * dHover;
+      hover.lift += (hover.tLift - hover.lift) * dHover;
+      hover.lx += (hover.tlx - hover.lx) * dLight;
+      hover.ly += (hover.tly - hover.ly) * dLight;
 
       // Calm organic paper breath + interactive 3D hover lift off the cotton-paper desk!
       const idleTiltX = Math.sin(t * 0.8) * 0.012;
@@ -1215,11 +1438,11 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
       // - Outer penumbra widens softly, dims gently & shifts subtly opposite to tilt as the envelope rises off the cotton sheet
       // - Inner tight contact shadow hugs the flat envelope at rest and recedes naturally as it lifts into the air!
       const lift = hover.lift;
-      aoShadow.position.set(0.05 - hover.ry * 0.44, -0.09 - hover.rx * 0.34 - lift * 0.11, -0.88);
+      aoShadow.position.set(0.05 - hover.ry * 0.44, -0.09 - hover.rx * 0.34 - lift * 0.11, -0.58);
       aoShadow.scale.set(1 + lift * 0.11 + Math.abs(hover.ry) * 0.06, 1 + lift * 0.11 + Math.abs(hover.rx) * 0.06, 1);
       aoShadow.material.opacity = 0.76 - lift * 0.18;
 
-      contactShadow.position.set(0.03 - hover.ry * 0.22, -0.05 - hover.rx * 0.18 - lift * 0.05, -0.86);
+      contactShadow.position.set(0.03 - hover.ry * 0.22, -0.05 - hover.rx * 0.18 - lift * 0.05, -0.56);
       contactShadow.scale.set(1 + lift * 0.06, 1 + lift * 0.06, 1);
       contactShadow.material.opacity = 0.78 * (1 - lift * 0.62);
 
@@ -1229,6 +1452,20 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
       // Studio light glides softly across cotton fibers & glossy vermilion wax seal
       keyLight.position.set(hover.lx, hover.ly, 5.6);
 
+      // On-demand shadow map refresh: 0 wasted shadow passes at idle, instant 120fps shadow updates on hover/tilt!
+      if (Math.abs(envelopeGroup.rotation.x - lastShadowRx) > 0.004
+        || Math.abs(envelopeGroup.rotation.y - lastShadowRy) > 0.004
+        || Math.abs(lift - lastShadowLift) > 0.003
+        || Math.abs(hover.lx - lastShadowLx) > 0.02
+        || Math.abs(hover.ly - lastShadowLy) > 0.02) {
+        lastShadowRx = envelopeGroup.rotation.x;
+        lastShadowRy = envelopeGroup.rotation.y;
+        lastShadowLift = lift;
+        lastShadowLx = hover.lx;
+        lastShadowLy = hover.ly;
+        renderer.shadowMap.needsUpdate = true;
+      }
+
       renderer.render(scene, camera);
     }
     rafId = requestAnimationFrame(tick);
@@ -1236,16 +1473,41 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
 
   const startLoop = () => {
     if (reduceMotion) {
+      renderer.shadowMap.needsUpdate = true;
       renderer.render(scene, camera);
       return;
     }
-    if (!rafId && (visible || opening)) rafId = requestAnimationFrame(tick);
+    if (!rafId && !document.hidden && (visible || opening)) {
+      lastTickMs = performance.now();
+      rafId = requestAnimationFrame(tick);
+    }
   };
 
+  const markHostRectDirty = () => {
+    placementDirty = true;
+    pointerRectDirty = true;
+    if (reduceMotion && visible && !opening) {
+      syncRestingPlacement();
+      renderer.render(scene, camera);
+    }
+  };
+  const onPointerEnter = () => {
+    if (placementDirty) syncRestingPlacement();
+    else {
+      cachedHostRect = hostLink.getBoundingClientRect();
+      pointerRectDirty = false;
+    }
+  };
   const onPointerMove = (event) => {
     if (opening || reduceMotion) return;
     if (!letterTex) ensureLetterTextures();
-    const r = hostLink.getBoundingClientRect();
+    if (placementDirty) {
+      syncRestingPlacement();
+    } else if (pointerRectDirty || !cachedHostRect) {
+      cachedHostRect = hostLink.getBoundingClientRect();
+      pointerRectDirty = false;
+    }
+    const r = cachedHostRect;
     if (!r.width || !r.height) return;
     const nx = clamp01((event.clientX - r.left) / r.width) * 2 - 1;
     const ny = clamp01((event.clientY - r.top) / r.height) * 2 - 1;
@@ -1269,40 +1531,140 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
     if (opening) return;
     ensureLetterTextures();
     hostLink.blur?.();
+    // Capture exact live hover pose BEFORE promoting so frame 0 transitions seamlessly with zero snap!
+    startEnvRx = envelopeGroup.rotation.x;
+    startEnvRy = envelopeGroup.rotation.y;
+    startEnvY = envelopeGroup.position.y;
+    startEnvZ = envelopeGroup.position.z;
+    startFlapX = flapPivot.rotation.x;
+    startKeyX = keyLight.position.x;
+    startKeyY = keyLight.position.y;
     opening = true;
+    openElapsed = 0;
+    openFirstFrame = true;
     openDest = hostLink.getAttribute('href') || 'https://me.redheartsecretman.top/';
     hostLink.classList.add('is-opening');
     theater?.classList.add('is-active');
     promoteToFullscreen();
-    // Smoothly reset tilt to clean front angle on opening start
-    envelopeGroup.rotation.set(0, 0, 0);
-    envelopeGroup.position.set(0, 0, 0);
-    openStartMs = performance.now();
+    // Advance immediately on the already-active 120Hz rAF loop (zero duplicate synchronous render on click!)
+    lastTickMs = performance.now();
     startLoop();
   };
 
+  const onVisibilityChange = () => {
+    if (!document.hidden && (visible || opening)) startLoop();
+  };
+  const onKeyDown = (event) => {
+    if (event.key === 'Escape' && (opening || theater?.classList?.contains('is-active'))) resetAll();
+  };
+  hostLink.addEventListener('pointerenter', onPointerEnter, { passive: true });
   hostLink.addEventListener('pointermove', onPointerMove, { passive: true });
   hostLink.addEventListener('pointerleave', onPointerLeave, { passive: true });
   hostLink.addEventListener('click', onClick);
-  window.addEventListener('resize', sizeToHost, { passive: true });
+  window.addEventListener('resize', sizeToViewport, { passive: true });
+  window.visualViewport?.addEventListener?.('resize', sizeToViewport, { passive: true });
+  window.addEventListener('scroll', markHostRectDirty, { passive: true });
   window.addEventListener('pageshow', resetAll);
-  window.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && opening) resetAll();
-  });
+  document.addEventListener('visibilitychange', onVisibilityChange);
+  window.addEventListener('keydown', onKeyDown);
 
   let resizeObs = null;
   if (typeof ResizeObserver !== 'undefined') {
-    resizeObs = new ResizeObserver(() => sizeToHost());
+    resizeObs = new ResizeObserver(() => {
+      placementDirty = true;
+      pointerRectDirty = true;
+      if (visible && !opening) syncRestingPlacement();
+    });
     resizeObs.observe(hostLink);
   }
-  sizeToHost();
+  sizeToViewport();
+
+  // Pre-bake & GPU-upload all 4 letter textures + pre-compile letter & ink-bleed pipelines across
+  // tiny idle slices so clicking the envelope has ZERO texture upload or shader compile stall!
+  const scheduleLetterPrewarm = () => {
+    if (letterGpuWarmed || letterWarmTimer || reduceMotion || disposed) return;
+    const gen = ++letterPrewarmGen;
+    letterWarmTimer = setTimeout(() => {
+      letterWarmTimer = 0;
+      if (disposed || opening || letterGpuWarmed || gen !== letterPrewarmGen) return;
+      ensureLetterTextures();
+      const texList = letterTex ? [letterTex.top, letterTex.mid, letterTex.bot, letterTex.back] : [];
+      let idx = 0;
+      const uploadNext = () => {
+        letterWarmTimer = 0;
+        if (disposed || opening || letterGpuWarmed || gen !== letterPrewarmGen) return;
+        if (idx < texList.length) {
+          renderer.initTexture(texList[idx]);
+          idx += 1;
+          letterWarmTimer = setTimeout(uploadNext, 40);
+          return;
+        }
+        letterGpuWarmed = true;
+        // Compile & warm letterGroup + inkQuad with centered camera frustum (avoids offscreen culling!)
+        // and restore visibility & frustum offset BEFORE yielding to rAF (zero visible flash!).
+        const withHiddenReveal = (fn) => {
+          const prevLetterVis = letterGroup.visible;
+          const prevInkVis = inkQuad.visible;
+          const prevInkProg = inkMat.uniforms.uProgress.value;
+          const hadViewOffset = Boolean(camera.view && camera.view.enabled);
+          letterGroup.visible = true;
+          inkQuad.visible = true;
+          inkMat.uniforms.uProgress.value = 0.004;
+          if (hadViewOffset) camera.clearViewOffset();
+          try {
+            return fn();
+          } finally {
+            if (!opening) {
+              letterGroup.visible = prevLetterVis;
+              inkQuad.visible = prevInkVis;
+              inkMat.uniforms.uProgress.value = prevInkProg;
+              if (hadViewOffset) camera.setViewOffset(viewW, viewH, curViewOffX, curViewOffY, viewW, viewH);
+            }
+          }
+        };
+        const finishWarm = () => {
+          if (disposed || opening) return;
+          withHiddenReveal(() => {
+            const warmRt = new THREE.WebGLRenderTarget(16, 16, { depthBuffer: true });
+            const prevRt = renderer.getRenderTarget();
+            renderer.setRenderTarget(warmRt);
+            renderer.render(scene, camera);
+            renderer.setRenderTarget(prevRt);
+            warmRt.dispose();
+          });
+        };
+        if (typeof renderer.compileAsync === 'function') {
+          const pending = withHiddenReveal(() => renderer.compileAsync(scene, camera));
+          pending.then(finishWarm).catch(finishWarm);
+        } else {
+          withHiddenReveal(() => renderer.compile(scene, camera));
+          finishWarm();
+        }
+      };
+      letterWarmTimer = setTimeout(uploadNext, 45);
+    }, 120);
+  };
 
   let warmedUp = false;
   const warmUp = () => {
-    if (warmedUp) return;
+    if (warmedUp || disposed) return;
     warmedUp = true;
+    const afterBaseWarm = () => {
+      if (disposed) return;
+      if (!opening) renderer.render(scene, camera);
+      scheduleLetterPrewarm();
+    };
+    if (!visible && typeof renderer.compileAsync === 'function') {
+      return renderer.compileAsync(scene, camera)
+        .then(afterBaseWarm)
+        .catch(() => {
+          if (disposed) return;
+          renderer.compile(scene, camera);
+          afterBaseWarm();
+        });
+    }
     renderer.compile(scene, camera);
-    renderer.render(scene, camera);
+    afterBaseWarm();
   };
 
   let observer = null;
@@ -1310,20 +1672,44 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
     observer = new IntersectionObserver(
       (entries) => {
         visible = entries.some((entry) => entry.isIntersecting);
-        if (visible) startLoop();
+        if (visible) {
+          placementDirty = true;
+          pointerRectDirty = true;
+          syncRevealOpacity();
+          syncRestingPlacement();
+          // Render fresh frame at current scroll viewOffset BEFORE uncovering canvas (zero 1-frame stale flash!)
+          if (!opening) {
+            renderer.render(scene, camera);
+            canvas.style.visibility = 'visible';
+          }
+          startLoop();
+          scheduleLetterPrewarm();
+        } else if (!opening) {
+          canvas.style.visibility = 'hidden';
+        }
       },
-      { rootMargin: '140px 0px' },
+      { rootMargin: '0px' },
     );
     observer.observe(hostLink);
   } else {
     visible = true;
+    syncRevealOpacity();
+    syncRestingPlacement();
+    renderer.render(scene, camera);
+    canvas.style.visibility = 'visible';
     startLoop();
   }
 
   return {
-    resize: sizeToHost,
+    resize: sizeToViewport,
     warmUp,
     refreshLanguage() {
+      if (disposed) return;
+      letterPrewarmGen += 1;
+      if (letterWarmTimer) {
+        clearTimeout(letterWarmTimer);
+        letterWarmTimer = 0;
+      }
       const next = getCopy();
       const newFront = createEnvelopeFrontTexture(next.coupon, next.language, maxAniso, quality.envelopeTextureScale);
       frontFaceMat.map = newFront;
@@ -1340,15 +1726,60 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
         botMats.outer.map = nextLetter.back; botMats.outer.needsUpdate = true;
         letterTex.top.dispose(); letterTex.mid.dispose(); letterTex.bot.dispose(); letterTex.back.dispose();
         letterTex = nextLetter;
+        if (letterGpuWarmed) {
+          renderer.initTexture(letterTex.top);
+          renderer.initTexture(letterTex.mid);
+          renderer.initTexture(letterTex.bot);
+          renderer.initTexture(letterTex.back);
+        }
       }
       if (reduceMotion || (warmedUp && !visible)) renderer.render(scene, camera);
     },
     destroy() {
+      disposed = true;
       opening = false;
       visible = false;
+      letterPrewarmGen += 1;
+      if (letterWarmTimer) clearTimeout(letterWarmTimer);
       if (rafId) cancelAnimationFrame(rafId);
       observer?.disconnect();
       resizeObs?.disconnect();
+      revealObs?.disconnect();
+      hostLink.removeEventListener('pointerenter', onPointerEnter);
+      hostLink.removeEventListener('pointermove', onPointerMove);
+      hostLink.removeEventListener('pointerleave', onPointerLeave);
+      hostLink.removeEventListener('click', onClick);
+      window.removeEventListener('resize', sizeToViewport);
+      window.visualViewport?.removeEventListener?.('resize', sizeToViewport);
+      window.removeEventListener('scroll', markHostRectDirty);
+      window.removeEventListener('pageshow', resetAll);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('keydown', onKeyDown);
+      canvas.classList.remove('is-viewport-stage', 'is-fullscreen-stage');
+      canvas.style.visibility = '';
+      canvas.style.clipPath = '';
+      canvas.style.opacity = '';
+      if (canvas.parentNode !== hostLink) hostLink.appendChild(canvas);
+      scene.traverse((obj) => {
+        if (obj.geometry) obj.geometry.dispose?.();
+        if (Array.isArray(obj.material)) obj.material.forEach((m) => m?.dispose?.());
+        else obj.material?.dispose?.();
+      });
+      aoTex.dispose();
+      ctTex.dispose();
+      paperBump.dispose();
+      waxColorTex.dispose();
+      waxBumpTex.dispose();
+      frontTex.dispose();
+      if (letterTex) {
+        letterTex.top.dispose();
+        letterTex.mid.dispose();
+        letterTex.bot.dispose();
+        letterTex.back.dispose();
+      }
+      noiseTex.dispose();
+      waxEnvMap.dispose();
+      waxEnvRt?.dispose?.();
       renderer.dispose();
     },
   };

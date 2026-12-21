@@ -183,15 +183,63 @@
 
   // Layout viewport height from the 100svh hero section: browser toolbars can hide or
   // show while scrolling, but the page scroll narrative must keep using a stable height.
-  const stableViewportHeight = () => {
+  let layoutCacheDirty = true;
+  let cachedVh = 0;
+  let cachedInnerW = (typeof window !== 'undefined' && window.innerWidth) || 1200;
+  let cachedMaxScroll = 0;
+  let cachedAboutTop = 0;
+  let cachedAboutHeight = 0;
+  let cachedHasAbout = false;
+  const heroSectionEl = typeof document.getElementById === 'function' ? document.getElementById('home') : null;
+  const aboutSectionEl = typeof document.getElementById === 'function' ? document.getElementById('about') : null;
+
+  const refreshLayoutMetrics = () => {
+    layoutCacheDirty = false;
+    cachedInnerW = (typeof window !== 'undefined' && window.innerWidth) || 1200;
+    const sy = (typeof window !== 'undefined' && window.scrollY) || 0;
+    let vh = (typeof window !== 'undefined' && window.innerHeight) || 1;
     try {
-      const hero = typeof document.getElementById === 'function' ? document.getElementById('home') : null;
+      const hero = heroSectionEl || (typeof document.getElementById === 'function' ? document.getElementById('home') : null);
       const heroHeight = hero?.getBoundingClientRect?.().height || 0;
-      if (document.body?.classList?.contains('webgl-ready') && heroHeight > 1) return heroHeight;
+      if (document.body?.classList?.contains('webgl-ready') && heroHeight > 1) vh = heroHeight;
     } catch { /* fall back to innerHeight */ }
-    return window.innerHeight || 1;
+    cachedVh = vh;
+    cachedMaxScroll = Math.max(0, (document.documentElement?.scrollHeight || 0) - ((typeof window !== 'undefined' && window.innerHeight) || 0));
+    const about = aboutSectionEl || (typeof document.getElementById === 'function' ? document.getElementById('about') : null);
+    if (about) {
+      // Measure untransformed layout offsetTop so CSS translate3d on .paper NEVER pollutes cachedAboutTop!
+      let layoutTop = 0;
+      let node = about;
+      while (node && typeof node.offsetTop === 'number') {
+        layoutTop += node.offsetTop;
+        node = node.offsetParent;
+      }
+      if (layoutTop > 0) {
+        cachedAboutTop = layoutTop;
+        cachedAboutHeight = about.offsetHeight || about.getBoundingClientRect?.().height || 0;
+        cachedHasAbout = true;
+      } else if (typeof about.getBoundingClientRect === 'function') {
+        const r = about.getBoundingClientRect();
+        cachedAboutTop = r.top + sy;
+        cachedAboutHeight = r.height;
+        cachedHasAbout = true;
+      } else {
+        cachedHasAbout = false;
+      }
+    } else {
+      cachedHasAbout = false;
+    }
+  };
+  const invalidateLayoutMetrics = () => { layoutCacheDirty = true; };
+
+  const stableViewportHeight = () => {
+    if (layoutCacheDirty || cachedVh <= 1) refreshLayoutMetrics();
+    return cachedVh || (window.innerHeight || 1);
   };
   const carousel = query('[data-carousel]');
+  const carouselRail = query('.carousel-rail');
+  const heroCueEl = query('.hero-cue');
+  const dossierTheaterEl = query('[data-dossier-theater]');
   const dotsHost = query('[data-dots]');
   const dotsRing = query('[data-dots-ring]');
   const titleStage = query('[data-work-title-stage]');
@@ -277,14 +325,21 @@
   // --- Silky Inertial Wheel Scroll + Per-Section Center Detent Damping ---
   let smoothTarget = window.scrollY || 0;
   let smoothRaf = 0;
+  let smoothLastMs = 0;
   let isSmoothScrolling = false;
   let lastWrittenScroll = -1;
   let cinemaRaf = 0;
+  let cinemaToken = 0;
+  let lastCinemaY = -1;
+  let enterWorkTimer = 0;
   let settleTimer = 0;
   let detentLock = { anchorId: null, lockedAt: 0, lastEventAt: 0, absorbed: 0, dir: 0 };
   let lastWheelAbsStep = 0;
 
-  const maxScroll = () => Math.max(0, (document.documentElement?.scrollHeight || 0) - (window.innerHeight || 0));
+  const maxScroll = () => {
+    if (layoutCacheDirty) refreshLayoutMetrics();
+    return cachedMaxScroll;
+  };
   const footerTargetY = () => {
     const footer = typeof document.getElementById === 'function' ? document.getElementById('footer') : null;
     if (footer) {
@@ -325,56 +380,72 @@
     }
   };
   const getSectionAnchors = () => {
+    if (layoutCacheDirty) refreshLayoutMetrics();
     const vh = stableViewportHeight();
     const ms = maxScroll();
-    const aboutEl = typeof document.getElementById === 'function' ? document.getElementById('about') : null;
-    const aboutY = aboutEl
-      ? Math.round(aboutEl.getBoundingClientRect().top + (window.scrollY || 0))
-      : Math.round(vh * 3.2);
+    const aboutY = cachedHasAbout ? Math.round(cachedAboutTop) : Math.round(vh * 3.2);
     return [
-      { id: 'home', y: 0, halo: Math.min(185, vh * 0.21) },
-      { id: 'work', y: Math.round(vh * 1.04), halo: Math.min(240, vh * 0.27) },
-      { id: 'about', y: Math.min(ms, aboutY), halo: Math.min(210, vh * 0.23) },
-      { id: 'contact', y: ms, halo: Math.min(210, vh * 0.23) },
+      { id: 'home', y: 0, halo: Math.min(125, vh * 0.14) },
+      { id: 'work', y: Math.round(vh * 1.04), halo: Math.min(145, vh * 0.16) },
+      { id: 'about', y: Math.min(ms, aboutY), halo: Math.min(145, vh * 0.16) },
+      { id: 'contact', y: ms, halo: Math.min(145, vh * 0.16) },
     ];
   };
   const clearSettleTimer = () => {
     if (settleTimer) clearTimeout(settleTimer);
     settleTimer = 0;
   };
+  const clearEnterWorkTimer = () => {
+    if (enterWorkTimer) clearTimeout(enterWorkTimer);
+    enterWorkTimer = 0;
+  };
+  const clearDetentLock = () => {
+    detentLock = { anchorId: null, lockedAt: 0, lastEventAt: 0, absorbed: 0, dir: 0 };
+  };
   const stopCinemaGlide = () => {
+    cinemaToken += 1;
     if (cinemaRaf) cancelAnimationFrame(cinemaRaf);
     cinemaRaf = 0;
+    lastCinemaY = -1;
   };
   const stopSmooth = () => {
     clearSettleTimer();
+    clearEnterWorkTimer();
     if (smoothRaf) cancelAnimationFrame(smoothRaf);
     smoothRaf = 0;
     isSmoothScrolling = false;
     lastWrittenScroll = -1;
     stopCinemaGlide();
   };
-  const stepSmooth = () => {
+  const stepSmooth = (now) => {
     const cur = window.scrollY || 0;
     if (lastWrittenScroll >= 0 && Math.abs(cur - lastWrittenScroll) > 3.5) {
       stopSmooth();
       return;
     }
+    const ts = typeof now === 'number' ? now : performance.now();
+    const dt = smoothLastMs > 0 ? Math.min(0.05, Math.max(0.001, (ts - smoothLastMs) / 1000)) : 1 / 60;
+    smoothLastMs = ts;
     const diff = smoothTarget - cur;
     if (Math.abs(diff) < 0.8) {
       window.scrollTo(0, smoothTarget);
       if (smoothRaf) cancelAnimationFrame(smoothRaf);
       smoothRaf = 0;
+      smoothLastMs = 0;
       isSmoothScrolling = false;
       lastWrittenScroll = -1;
       return;
     }
-    const nextY = cur + diff * 0.14;
+    // dt-invariant exponential ease (matches 0.14 per frame at 60Hz across 120Hz/240Hz displays)
+    const alpha = 1 - Math.exp(-9.0 * dt);
+    const nextY = cur + diff * alpha;
     window.scrollTo(0, nextY);
     const actualY = window.scrollY || 0;
     if (Math.abs(actualY - cur) < 0.15) {
+      if (Math.abs(diff) <= 4) window.scrollTo(0, smoothTarget);
       if (smoothRaf) cancelAnimationFrame(smoothRaf);
       smoothRaf = 0;
+      smoothLastMs = 0;
       isSmoothScrolling = false;
       lastWrittenScroll = -1;
       return;
@@ -391,6 +462,7 @@
     smoothTarget = Math.max(0, Math.min(maxScroll(), y));
     if (!isSmoothScrolling) {
       isSmoothScrolling = true;
+      smoothLastMs = performance.now();
       lastWrittenScroll = window.scrollY || 0;
       smoothRaf = requestAnimationFrame(stepSmooth);
     }
@@ -437,15 +509,26 @@
       window.scrollTo(0, dest);
       return;
     }
-    const duration = customDuration || Math.round(Math.min(2800, Math.max(2150, 1780 + Math.abs(delta) * 0.56)));
+    const duration = customDuration || Math.round(Math.min(1950, Math.max(1350, 1180 + Math.abs(delta) * 0.36)));
     const startAt = performance.now();
+    const token = ++cinemaToken;
+    lastCinemaY = startY;
     const tick = (now) => {
+      if (token !== cinemaToken) return;
+      const curY = window.scrollY || 0;
+      if (lastCinemaY >= 0 && Math.abs(curY - lastCinemaY) > 3.5) {
+        stopCinemaGlide();
+        return;
+      }
       const p = Math.min(1, (now - startAt) / duration);
-      window.scrollTo(0, startY + delta * easeSightLine(p));
-      if (p < 1) {
+      const nextY = startY + delta * easeSightLine(p);
+      window.scrollTo(0, nextY);
+      lastCinemaY = window.scrollY || 0;
+      if (p < 1 && token === cinemaToken) {
         cinemaRaf = requestAnimationFrame(tick);
-      } else {
+      } else if (token === cinemaToken) {
         cinemaRaf = 0;
+        lastCinemaY = -1;
       }
     };
     cinemaRaf = requestAnimationFrame(tick);
@@ -464,6 +547,10 @@
   if (!reduceMotion && typeof window.addEventListener === 'function') {
     window.addEventListener('wheel', (event) => {
       if (event.ctrlKey || event.metaKey || event.defaultPrevented) return;
+      if (dossierTheaterEl?.classList?.contains('is-active')) {
+        event.preventDefault();
+        return;
+      }
       if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
       // Scrolling down while Macintosh is OFF wakes the CRT right inside the monitor
       // while letting your scroll glide continuously into the screen!
@@ -472,7 +559,13 @@
         if (!stage.powered) wakeMacintoshCrt();
       }
       event.preventDefault();
+      const interruptedCinema = Boolean(cinemaRaf || enterWorkTimer);
       clearSettleTimer();
+      if (interruptedCinema) {
+        stopCinemaGlide();
+        clearEnterWorkTimer();
+        clearDetentLock();
+      }
       if (!isSmoothScrolling) smoothTarget = window.scrollY || 0;
       const factor = event.deltaMode === 1 ? 36 : event.deltaMode === 2 ? window.innerHeight : 1;
       const rawStep = event.deltaY * factor * 0.90;
@@ -488,15 +581,15 @@
 
       // 1. Gesture-aware center-detent cushion: absorbs the trailing inertial coasting of the
       //    SAME trackpad/wheel flick that just crossed into Home/Work/About/Contact so you never
-      //    overshoot, while releasing immediately on a brief gesture pause (>155ms), direction
+      //    overshoot, while releasing immediately on a brief gesture pause (>165ms), direction
       //    reversal, or a deliberate fresh re-flick acceleration spike!
       if (detentLock.anchorId) {
         const gap = now - detentLock.lastEventAt;
         const elapsed = now - detentLock.lockedAt;
-        const freshReFlick = elapsed > 280 && absStep > Math.max(prevAbs * 1.55, 45);
-        const sustainedPush = elapsed > 820 && detentLock.absorbed > 1050;
-        if (dir !== detentLock.dir || gap > 245 || freshReFlick || sustainedPush) {
-          detentLock = { anchorId: null, lockedAt: 0, lastEventAt: 0, absorbed: 0, dir: 0 };
+        const freshReFlick = elapsed > 190 && absStep > Math.max(prevAbs * 1.45, 38);
+        const sustainedPush = elapsed > 520 && detentLock.absorbed > 620;
+        if (dir !== detentLock.dir || gap > 165 || freshReFlick || sustainedPush) {
+          clearDetentLock();
         } else {
           detentLock.lastEventAt = now;
           detentLock.absorbed += absStep;
@@ -512,12 +605,14 @@
       // 2. Apply subtle watch-crown magnetic viscosity right near a section's sweet spot when approaching it
       let dampedStep = rawStep;
       const orderedAnchors = dir > 0 ? anchors : [...anchors].reverse();
-      for (const a of orderedAnchors) {
-        const distToAnchor = a.y - smoothTarget;
-        if (Math.sign(distToAnchor) === dir && Math.abs(distToAnchor) < 185) {
-          const proximity = 1 - Math.abs(distToAnchor) / 185;
-          dampedStep *= (1 - proximity * 0.50);
-          break;
+      if (!interruptedCinema) {
+        for (const a of orderedAnchors) {
+          const distToAnchor = a.y - smoothTarget;
+          if (Math.sign(distToAnchor) === dir && Math.abs(distToAnchor) < 135) {
+            const proximity = 1 - Math.abs(distToAnchor) / 135;
+            dampedStep *= (1 - proximity * 0.28);
+            break;
+          }
         }
       }
 
@@ -539,9 +634,18 @@
       scheduleDetentSettle();
     }, { passive: false });
 
-    window.addEventListener('touchstart', stopSmooth, { passive: true });
+    window.addEventListener('touchstart', () => { clearDetentLock(); stopSmooth(); }, { passive: true });
+    window.addEventListener('pointerdown', (e) => {
+      if (!cinemaRaf && !enterWorkTimer) return;
+      if (e.target?.closest?.('a[href^="#"]')) return;
+      clearDetentLock();
+      stopSmooth();
+    }, { capture: true, passive: true });
     window.addEventListener('keydown', (e) => {
-      if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(e.key)) stopSmooth();
+      if (['Escape', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(e.key)) {
+        clearDetentLock();
+        stopSmooth();
+      }
     });
 
     for (const anchor of queryAll('a[href^="#"]')) {
@@ -550,13 +654,17 @@
         const target = id ? document.getElementById(id) : null;
         if (!target) return;
         event.preventDefault();
+        if (layoutCacheDirty) refreshLayoutMetrics();
         const dest = id === 'work'
           ? stableViewportHeight() * 1.04
-          : target.getBoundingClientRect().top + (window.scrollY || 0);
+          : id === 'about' && cachedHasAbout
+            ? cachedAboutTop
+            : target.getBoundingClientRect().top + (window.scrollY || 0);
         if (id === 'work' && stage) {
           stage.ensureDiskInserted?.();
           if (!stage.powered) wakeMacintoshCrt(2280);
         }
+        if (id === 'about' || id === 'contact') ensureOffscreenScenes?.();
         cinemaGlideTo(dest);
       });
     }
@@ -639,7 +747,18 @@
       meta.append(typeSpan, sep, link);
       wrap.append(h3, meta);
       titleStage.appendChild(wrap);
-      slideHeaders.push({ wrap, h3, meta, typeSpan, link, linkLabel });
+      slideHeaders.push({
+        wrap,
+        h3,
+        meta,
+        typeSpan,
+        link,
+        linkLabel,
+        lastHidden: false,
+        lastPointer: '',
+        lastAria: '',
+        lastFilter: '',
+      });
     });
   }
 
@@ -681,30 +800,53 @@
     }));
   };
 
+  const ruleItemByCanvas = new WeakMap();
+  const ruleResizeObs = typeof ResizeObserver !== 'undefined'
+    ? new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const item = ruleItemByCanvas.get(entry.target);
+        if (item) item.measuredW = entry.contentRect?.width || entry.target.clientWidth || item.measuredW;
+      }
+    })
+    : null;
+
   const collectRuleCanvases = (node) => {
     if (!node || typeof node.querySelectorAll !== 'function') return [];
-    return [...node.querySelectorAll('canvas.project-link-rule')].map((canvas) => ({
-      canvas,
-      ctx: typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null,
-      cssW: 0,
-      scale: 0,
-      hover: 0,
-    }));
+    return [...node.querySelectorAll('canvas.project-link-rule')].map((canvas) => {
+      const item = {
+        canvas,
+        ctx: typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null,
+        measuredW: canvas.clientWidth || 0,
+        cssW: 0,
+        scale: 0,
+        hover: 0,
+        gradW: 0,
+        gradHover: -1,
+        grads: null,
+        pts: [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0]],
+      };
+      ruleItemByCanvas.set(canvas, item);
+      ruleResizeObs?.observe(canvas);
+      return item;
+    });
   };
 
   // Paint one silky zero-shimmer Gaussian-band-limited Catmull-Rom Cubic Bézier curve onto supersampled Canvas!
+  // Zero layout reads inside rAF (width cached by ResizeObserver) and cached CanvasGradients!
   const drawSilkRuleCanvas = (item, t, amp, swayX, swayY, dt) => {
     const { canvas, ctx } = item;
     if (!ctx) return;
-    const cssW = canvas.clientWidth || 0;
+    if (item.measuredW < 8) item.measuredW = canvas.clientWidth || 0;
+    const cssW = item.measuredW;
     const cssH = 24;
     if (cssW < 8) return;
-    const scale = Math.min(4, Math.max(3, (window.devicePixelRatio || 1) * 2));
+    const scale = Math.min(2.5, Math.max(2, window.devicePixelRatio || 1));
     if (Math.abs(cssW - item.cssW) > 0.5 || scale !== item.scale) {
       item.cssW = cssW;
       item.scale = scale;
       canvas.width = Math.round(cssW * scale);
       canvas.height = Math.round(cssH * scale);
+      item.grads = null;
     }
     const targetH = canvas._hoverTarget ? 1 : 0;
     item.hover = dampVal(item.hover, targetH, 10, dt);
@@ -713,7 +855,7 @@
     const padX = 6;
     const spanW = Math.max(12, cssW - padX * 2);
     const cy = cssH * 0.5;
-    const pts = [];
+    const pts = item.pts;
     const samples = 5;
     for (let s = 0; s < samples; s += 1) {
       const frac = s / (samples - 1);
@@ -722,9 +864,8 @@
       const phase2 = t * 0.74 + u * 1.85 + 1.05 * 0.58;
       const drape = 0.58 + 0.42 * Math.sin(u * Math.PI);
       const trail = 0.68 + u * 0.48;
-      const sx = padX + frac * spanW + Math.max(-4.5, Math.min(4.5, swayX * trail * 0.65));
-      const sy = cy + (Math.sin(phase) * 2.25 + Math.sin(phase2) * 0.86) * amp + swayY * drape * 0.85;
-      pts.push([sx, sy]);
+      pts[s][0] = padX + frac * spanW + Math.max(-4.5, Math.min(4.5, swayX * trail * 0.65));
+      pts[s][1] = cy + (Math.sin(phase) * 2.25 + Math.sin(phase2) * 0.86) * amp + swayY * drape * 0.85;
     }
 
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
@@ -735,11 +876,11 @@
     const traceBezier = () => {
       ctx.beginPath();
       ctx.moveTo(pts[0][0], pts[0][1]);
-      for (let i = 0; i < pts.length - 1; i += 1) {
-        const p0 = pts[Math.max(0, i - 1)];
+      for (let i = 0; i < samples - 1; i += 1) {
+        const p0 = pts[i > 0 ? i - 1 : 0];
         const p1 = pts[i];
         const p2 = pts[i + 1];
-        const p3 = pts[Math.min(pts.length - 1, i + 2)];
+        const p3 = pts[i + 2 < samples ? i + 2 : samples - 1];
         const c1x = p1[0] + (p2[0] - p0[0]) / 6;
         const c1y = p1[1] + (p2[1] - p0[1]) / 6;
         const c2x = p2[0] - (p3[0] - p1[0]) / 6;
@@ -748,28 +889,37 @@
       }
     };
 
-    const makeGrad = (r, g, b, alpha) => {
-      const grad = ctx.createLinearGradient(padX, 0, cssW - padX, 0);
-      grad.addColorStop(0, `rgba(${r},${g},${b},${(alpha * 0.68).toFixed(3)})`);
-      grad.addColorStop(0.10, `rgba(${r},${g},${b},${alpha.toFixed(3)})`);
-      grad.addColorStop(0.90, `rgba(${r},${g},${b},${alpha.toFixed(3)})`);
-      grad.addColorStop(1, `rgba(${r},${g},${b},${(alpha * 0.68).toFixed(3)})`);
-      return grad;
-    };
+    if (!item.grads || Math.abs(cssW - item.gradW) > 0.5 || Math.abs(h - item.gradHover) > 0.008) {
+      const makeGrad = (r, g, b, alpha) => {
+        const grad = ctx.createLinearGradient(padX, 0, cssW - padX, 0);
+        grad.addColorStop(0, `rgba(${r},${g},${b},${(alpha * 0.68).toFixed(3)})`);
+        grad.addColorStop(0.10, `rgba(${r},${g},${b},${alpha.toFixed(3)})`);
+        grad.addColorStop(0.90, `rgba(${r},${g},${b},${alpha.toFixed(3)})`);
+        grad.addColorStop(1, `rgba(${r},${g},${b},${(alpha * 0.68).toFixed(3)})`);
+        return grad;
+      };
+      item.grads = [
+        makeGrad(255, 244, 228, 0.14 + h * 0.10),
+        makeGrad(250, 243, 234, 0.34 + h * 0.22),
+        makeGrad(255, 250, 242, 0.62 + h * 0.30),
+      ];
+      item.gradW = cssW;
+      item.gradHover = h;
+    }
 
     // 3-pass Gaussian-band-limited optical silk stroke: mathematically eliminates subpixel scanline shimmer!
     traceBezier();
-    ctx.strokeStyle = makeGrad(255, 244, 228, 0.14 + h * 0.10);
+    ctx.strokeStyle = item.grads[0];
     ctx.lineWidth = 3.6;
     ctx.stroke();
 
     traceBezier();
-    ctx.strokeStyle = makeGrad(250, 243, 234, 0.34 + h * 0.22);
+    ctx.strokeStyle = item.grads[1];
     ctx.lineWidth = 2.0;
     ctx.stroke();
 
     traceBezier();
-    ctx.strokeStyle = makeGrad(255, 250, 242, 0.62 + h * 0.30);
+    ctx.strokeStyle = item.grads[2];
     ctx.lineWidth = 1.05;
     ctx.stroke();
   };
@@ -809,7 +959,7 @@
   };
 
   const startSilkLoop = () => {
-    if (reduceMotion || silkRaf || typeof requestAnimationFrame !== 'function') return;
+    if (reduceMotion || silkRaf || document.hidden || typeof requestAnimationFrame !== 'function') return;
     silkLastTime = performance.now();
     silkRaf = requestAnimationFrame(stepSilkWave);
   };
@@ -886,24 +1036,61 @@
 
   if (typeof window.addEventListener === 'function') {
     window.addEventListener('resize', () => {
-      for (const g of silkGroups.values()) g.sizeScale = readSilkSizeScale(g.node);
+      invalidateLayoutMetrics();
+      for (const g of silkGroups.values()) {
+        g.sizeScale = readSilkSizeScale(g.node);
+        for (const rc of g.ruleCanvases || []) rc.measuredW = rc.canvas.clientWidth || rc.measuredW;
+      }
+      lastKineticPos = NaN;
     }, { passive: true });
+    if (typeof ResizeObserver !== 'undefined') {
+      const layoutObs = new ResizeObserver(invalidateLayoutMetrics);
+      if (document.body) layoutObs.observe(document.body);
+      if (aboutSectionEl) layoutObs.observe(aboutSectionEl);
+    }
+    document.addEventListener?.('visibilitychange', () => {
+      if (document.hidden) {
+        if (silkRaf) {
+          cancelAnimationFrame(silkRaf);
+          silkRaf = 0;
+        }
+      } else {
+        for (const g of silkGroups.values()) {
+          if (g.active) {
+            startSilkLoop();
+            break;
+          }
+        }
+      }
+    });
   }
 
-  // Called every animation frame at 60fps with exact damped continuous slot float & velocity!
+  // Called every animation frame at 120fps with exact damped continuous slot float & velocity!
+  // Skips redundant DOM style mutations once the active slide has settled cleanly at rest.
   let lastRingX = -999;
+  let lastRingOpacity = '';
   let lastAnchoredSlot = -1;
+  let lastKineticPos = NaN;
+  let lastKineticVel = NaN;
   let workMoving = false;
   let workMoveDir = 1;
   let workWasInView = false;
   let lastWorkFrameTime = performance.now();
-  const syncKineticWorkUi = (continuousPos, velocity = 0) => {
+  const syncKineticWorkUi = (continuousPos, velocity = 0, force = false) => {
     const count = slideHeaders.length;
     if (!count) return;
     const now = performance.now();
     const dt = Math.min(0.05, Math.max(0.001, (now - lastWorkFrameTime) / 1000));
     lastWorkFrameTime = now;
-    const travel = Math.min(204, (window.innerWidth || 1200) * 0.15);
+    if (!force && !workMoving
+      && Math.abs(continuousPos - lastKineticPos) < 1e-4
+      && Math.abs(velocity) < 1e-4
+      && Math.abs(lastKineticVel) < 1e-4) {
+      return;
+    }
+    lastKineticPos = continuousPos;
+    lastKineticVel = velocity;
+    const travel = Math.min(204, cachedInnerW * 0.15);
 
     const nearestRaw = Math.round(continuousPos);
     const nearestIdx = ((nearestRaw % count) + count) % count;
@@ -931,18 +1118,25 @@
       let delta = ((i - continuousPos) % count + count) % count;
       if (delta > count * 0.5) delta -= count;
       const absD = Math.abs(delta);
-      const { wrap, meta } = slideHeaders[i];
+      const slide = slideHeaders[i];
+      const { wrap, meta } = slide;
 
       if (absD > 0.86) {
-        if (wrap.style.opacity !== '0') {
+        if (!slide.lastHidden || force) {
+          slide.lastHidden = true;
+          slide.lastPointer = 'none';
+          slide.lastAria = 'true';
+          slide.lastFilter = 'none';
           wrap.style.opacity = '0';
           wrap.style.pointerEvents = 'none';
+          wrap.style.filter = 'none';
           wrap.setAttribute('aria-hidden', 'true');
         }
         setSilkActive(wrap, false);
         continue;
       }
 
+      slide.lastHidden = false;
       // Expressive fast-slow vapor-glide crossfade (ZERO letter-spacing reflow, ZERO blur-cutoff snap!)
       const t = Math.max(0, 1 - absD / 0.68);
       const ease = t * t * t * (t * (t * 6 - 15) + 10);
@@ -955,15 +1149,27 @@
       const scale = reduceMotion ? 1 : 0.95 + 0.05 * ease;
 
       wrap.style.opacity = ease.toFixed(4);
-      wrap.style.pointerEvents = absD < 0.26 ? 'auto' : 'none';
-      wrap.setAttribute('aria-hidden', absD >= 0.34 ? 'true' : 'false');
+      const ptr = absD < 0.26 ? 'auto' : 'none';
+      if (slide.lastPointer !== ptr) {
+        slide.lastPointer = ptr;
+        wrap.style.pointerEvents = ptr;
+      }
+      const aria = absD >= 0.34 ? 'true' : 'false';
+      if (slide.lastAria !== aria) {
+        slide.lastAria = aria;
+        wrap.setAttribute('aria-hidden', aria);
+      }
       wrap.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
-      wrap.style.filter = blur > 0.04 ? `blur(${blur.toFixed(2)}px)` : 'none';
+      const flt = blur > 0.04 ? `blur(${blur.toFixed(2)}px)` : 'none';
+      if (slide.lastFilter !== flt) {
+        slide.lastFilter = flt;
+        wrap.style.filter = flt;
+      }
       meta.style.opacity = Math.pow(ease, 1.15).toFixed(4);
       meta.style.transform = reduceMotion ? '' : `translate3d(0, ${(inv * 6).toFixed(2)}px, 0)`;
 
-      // Keep silk wave active ONLY for currently visible slides and couple live travel inertia!
-      setSilkActive(wrap, ease > 0.02);
+      // Keep silk wave active ONLY while Work's UI is actually visible (never spin hidden rAF on Home/#footer/no-WebGL!)
+      setSilkActive(wrap, workUiWasVisible && ease > 0.02);
       if (ease > 0.04 && Math.abs(velocity) > 0.04 && !reduceMotion) {
         const g = ensureSilkGroup(wrap);
         if (g) {
@@ -986,10 +1192,15 @@
         dotsRing.style.transform = `translate3d(${rx.toFixed(2)}px, 0, 0)`;
         lastRingX = rx;
       }
-      dotsRing.style.opacity = wrapFade.toFixed(3);
+      const opStr = wrapFade.toFixed(3);
+      if (lastRingOpacity !== opStr) {
+        lastRingOpacity = opStr;
+        dotsRing.style.opacity = opStr;
+      }
     }
   };
 
+  let lastSlideHeaderLang = '';
   const renderProject = () => {
     const items = list();
     const project = items[current];
@@ -1004,18 +1215,22 @@
     const tags = query('[data-project-tags]');
     if (tags) tags.innerHTML = project.tags.map((tag) => `<span>${tag}</span>`).join('');
 
-    // Sync localized labels for all kinetic slide headers
-    slideHeaders.forEach(({ wrap, h3, typeSpan, link, linkLabel }, idx) => {
-      const item = items[idx];
-      if (!item) return;
-      const ctaText = item.kind === 'paper' ? text.work.paperLink : text.work.link;
-      setSilkTitle(h3, item.title);
-      setSilkMetaText(typeSpan, item.type, 0.14, 0.34);
-      link.href = item.href;
-      link.setAttribute('aria-label', `${ctaText}: ${item.title}`);
-      setSilkMetaText(linkLabel, ctaText, 0.56, 0.32);
-      refreshSilkGroup(wrap);
-    });
+    // Only rebuild all 10 kinetic slide headers when language changes (avoids 400+ DOM rebuilds
+    // and 10 forced layout reflows on every fast filmstrip switch!)
+    if (lastSlideHeaderLang !== language) {
+      lastSlideHeaderLang = language;
+      slideHeaders.forEach(({ wrap, h3, typeSpan, link, linkLabel }, idx) => {
+        const item = items[idx];
+        if (!item) return;
+        const ctaText = item.kind === 'paper' ? text.work.paperLink : text.work.link;
+        setSilkTitle(h3, item.title);
+        setSilkMetaText(typeSpan, item.type, 0.14, 0.34);
+        link.href = item.href;
+        link.setAttribute('aria-label', `${ctaText}: ${item.title}`);
+        setSilkMetaText(linkLabel, ctaText, 0.56, 0.32);
+        refreshSilkGroup(wrap);
+      });
+    }
 
     dots.forEach((dot, index) => {
       dot.setAttribute('aria-selected', String(index === current));
@@ -1028,7 +1243,8 @@
 
     if (carousel) carousel.dataset.index = String(current);
     stage?.setSlot(slotCursor, current);
-    if (!stage || reduceMotion) syncKineticWorkUi(slotCursor);
+    lastKineticPos = NaN;
+    if (!stage || reduceMotion) syncKineticWorkUi(slotCursor, 0, true);
     emit('landing-project-change');
   };
 
@@ -1047,6 +1263,14 @@
   const move = (step) => {
     const count = list().length;
     slotCursor += step;
+    current = ((slotCursor % count) + count) % count;
+    renderProject();
+  };
+
+  const commitSlotCursor = (targetCursor) => {
+    const count = list().length;
+    if (!count || !Number.isFinite(targetCursor)) return;
+    slotCursor = Math.round(targetCursor);
     current = ((slotCursor % count) + count) % count;
     renderProject();
   };
@@ -1116,8 +1340,9 @@
 
       if (horizSwipe.locked) {
         const elapsed = now - horizSwipe.lockedAt;
-        const freshReSwipe = elapsed > 210 && absDx > Math.max(prevAbs * 1.65, 34);
-        const sustainedPush = elapsed > 420 && horizSwipe.absorbed > 240;
+        // Distinguish a genuine rapid re-swipe / fast horizontal wheel burst from macOS trackpad inertia tail
+        const freshReSwipe = elapsed > 125 && absDx > Math.max(prevAbs * 1.4, 24);
+        const sustainedPush = elapsed > 260 && horizSwipe.absorbed > 180;
         if (!freshReSwipe && !sustainedPush) {
           horizSwipe.absorbed += absDx;
           return;
@@ -1130,12 +1355,21 @@
       horizSwipe.accum += dx;
       // Live tactile film-strip follow while fingers are gliding toward the step threshold
       if (!reduceMotion && Math.abs(horizSwipe.accum) < 32) {
-        stage?.setDrag?.(Math.max(-0.34, Math.min(0.34, horizSwipe.accum / 160)));
+        stage?.setDrag?.(Math.max(-0.34, Math.min(0.34, horizSwipe.accum / 160)), true);
       }
       if (Math.abs(horizSwipe.accum) >= 32) {
         clearTimeout(horizSwipe.resetTimer);
-        stage?.setDrag?.(0);
-        move(horizSwipe.accum > 0 ? 1 : -1);
+        const swipeDir = horizSwipe.accum > 0 ? 1 : -1;
+        // Scale physical impulse smoothly with swipe strength so fast horizontal wheel/trackpad flicks
+        // start fast and decelerate monotonically instead of stuttering step-pause-step!
+        const impulseVel = swipeDir * Math.min(10.5, 2.8 + Math.max(0, absDx - 28) * 0.085);
+        if (stage?.coastImpulse) {
+          const targetSlot = stage.coastImpulse(swipeDir, impulseVel);
+          commitSlotCursor(targetSlot);
+        } else {
+          stage?.setDrag?.(0, false);
+          move(swipeDir);
+        }
         horizSwipe.accum = 0;
         horizSwipe.locked = true;
         horizSwipe.lockedAt = now;
@@ -1150,46 +1384,140 @@
       if (event.key === 'ArrowRight') { event.preventDefault(); move(1); }
     });
 
+    // Coalesce non-dragging film-frame raycasting to at most once per animation frame
+    let filmHoverRaf = 0;
+    let filmHoverX = 0;
+    let filmHoverY = 0;
+    let filmHoverBlocked = false;
+    let wasOverFilmFrame = false;
+    const runFilmHoverTest = () => {
+      filmHoverRaf = 0;
+      if (drag) return;
+      const over = !filmHoverBlocked && Boolean(stage?.hitTestFilmFrame(filmHoverX, filmHoverY));
+      if (over !== wasOverFilmFrame) {
+        wasOverFilmFrame = over;
+        carousel.classList.toggle('over-frame', over);
+      }
+    };
+
     let drag = null;
     const span = () => (carousel.clientWidth || 900) * 0.42;
+    const VEL_WINDOW_MS = 85;
+    const sampleDragVelocity = (samples, now) => {
+      if (!samples.length) return 0;
+      const last = samples[samples.length - 1];
+      // If the hand braked to rest before releasing, physical coast momentum has bled off
+      if (now - last.t > 90) return 0;
+      let oldest = samples[0];
+      for (let i = samples.length - 1; i >= 0; i -= 1) {
+        oldest = samples[i];
+        if (last.t - oldest.t >= 28) break;
+      }
+      const dt = (last.t - oldest.t) / 1000;
+      if (dt < 0.012) return 0;
+      return (last.x - oldest.x) / dt;
+    };
+
     carousel.addEventListener('pointerdown', (event) => {
       if (event.target.closest('a, button')) return;
       if (event.pointerType === 'mouse' && event.button !== 0) return;
-      drag = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, axis: null, offset: 0 };
-      carousel.classList.add('is-dragging');
+      const now = performance.now();
+      drag = {
+        pointerId: event.pointerId,
+        pointerType: event.pointerType || 'mouse',
+        startX: event.clientX,
+        startY: event.clientY,
+        axis: null,
+        offset: 0,
+        samples: [{ x: event.clientX, t: now }],
+      };
       try { carousel.setPointerCapture?.(event.pointerId); } catch { /* synthetic events */ }
     });
     carousel.addEventListener('pointermove', (event) => {
       if (!drag) {
-        const overFrame = !event.target.closest('a, button') && Boolean(stage?.hitTestFilmFrame(event.clientX, event.clientY));
-        carousel.classList.toggle('over-frame', overFrame);
+        filmHoverX = event.clientX;
+        filmHoverY = event.clientY;
+        filmHoverBlocked = Boolean(event.target.closest('a, button'));
+        if (!filmHoverRaf && typeof requestAnimationFrame === 'function') {
+          filmHoverRaf = requestAnimationFrame(runFilmHoverTest);
+        }
         return;
       }
       if (event.pointerId !== drag.pointerId) return;
       const dx = event.clientX - drag.startX;
       const dy = event.clientY - drag.startY;
-      if (!drag.axis && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) drag.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+      if (!drag.axis) {
+        if (drag.pointerType === 'mouse') {
+          if (Math.hypot(dx, dy) > 5) drag.axis = 'x';
+        } else if (Math.abs(dx) > 8 || Math.abs(dy) > 8) {
+          drag.axis = Math.abs(dx) >= Math.abs(dy) * 0.88 ? 'x' : 'y';
+        }
+        if (drag.axis === 'x') {
+          carousel.classList.add('is-dragging');
+          if (wasOverFilmFrame) {
+            wasOverFilmFrame = false;
+            carousel.classList.remove('over-frame');
+          }
+        }
+      }
       if (drag.axis !== 'x') return;
       event.preventDefault();
+      const now = performance.now();
       drag.offset = dx;
-      stage?.setDrag(-dx / span());
+      drag.samples.push({ x: event.clientX, t: now });
+      while (drag.samples.length > 2 && now - drag.samples[0].t > VEL_WINDOW_MS) {
+        drag.samples.shift();
+      }
+      stage?.setDrag(-dx / span(), true);
     });
-    carousel.addEventListener('pointerleave', () => carousel.classList.remove('over-frame'));
+    carousel.addEventListener('pointerleave', () => {
+      if (filmHoverRaf) {
+        cancelAnimationFrame(filmHoverRaf);
+        filmHoverRaf = 0;
+      }
+      if (wasOverFilmFrame) {
+        wasOverFilmFrame = false;
+        carousel.classList.remove('over-frame');
+      }
+    });
     const finishDrag = (event) => {
       if (!drag || (event && event.pointerId !== drag.pointerId)) return;
-      const { offset, axis } = drag;
+      const { offset, axis, samples } = drag;
       drag = null;
       carousel.classList.remove('is-dragging');
-      stage?.setDrag(0);
-      if (axis === 'x' && Math.abs(offset) > 42) {
-        move(offset < 0 ? 1 : -1);
-      } else if (!axis && event?.type === 'pointerup') {
-        const hit = stage?.hitTestFilmFrame(event.clientX, event.clientY);
-        if (hit) {
-          const project = list()[hit.projectIndex];
-          if (project?.href) {
-            if (hit.projectIndex !== current) select(hit.projectIndex);
-            window.open(project.href, '_blank', 'noopener,noreferrer');
+      const now = performance.now();
+      const s = Math.max(120, span());
+      if (axis === 'x') {
+        const dragSlots = -offset / s;
+        const velPx = sampleDragVelocity(samples, now);
+        const slotVel = Math.max(-16, Math.min(16, -velPx / s));
+        if (stage?.releaseDrag) {
+          // Stage computes exact monotonic exponential-decay trajectory starting at true release velocity
+          const targetSlot = stage.releaseDrag(slotVel, { minDragSlots: dragSlots, maxJump: 6 });
+          if (targetSlot !== slotCursor) {
+            commitSlotCursor(targetSlot);
+          }
+        } else {
+          const projected = dragSlots + slotVel * 0.20;
+          let steps = Math.round(projected);
+          if (steps === 0) {
+            if (Math.abs(slotVel) >= 1.35) steps = Math.sign(slotVel);
+            else if (Math.abs(dragSlots) >= 0.22) steps = Math.sign(dragSlots);
+          }
+          steps = Math.max(-4, Math.min(4, steps));
+          stage?.setDrag(0, false);
+          if (steps !== 0) move(steps);
+        }
+      } else {
+        stage?.setDrag(0, false);
+        if (!axis && event?.type === 'pointerup') {
+          const hit = stage?.hitTestFilmFrame(event.clientX, event.clientY);
+          if (hit) {
+            const project = list()[hit.projectIndex];
+            if (project?.href) {
+              if (hit.projectIndex !== current) select(hit.projectIndex);
+              window.open(project.href, '_blank', 'noopener,noreferrer');
+            }
           }
         }
       }
@@ -1201,7 +1529,10 @@
 
   // Pre-bake cold-press 300gsm cotton-rag fiber relief tile ONCE on offscreen canvas
   // (replaces costly CPU SVG feTurbulence+feDiffuseLighting so Work -> About composites at locked 120fps!)
+  let cottonTileBaked = false;
   const bakeCottonPaperTile = () => {
+    if (cottonTileBaked) return;
+    cottonTileBaked = true;
     const aboutEl = typeof document.getElementById === 'function' ? document.getElementById('about') : null;
     if (!aboutEl || typeof document.createElement !== 'function') return;
     const c = document.createElement('canvas');
@@ -1283,7 +1614,14 @@
       ctx.fillRect(x, y, 1.2, 1.2);
     }
     try {
-      aboutEl.style.setProperty('--cotton-tile', `url("${c.toDataURL('image/png')}")`);
+      if (typeof c.toBlob === 'function' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+        c.toBlob((blob) => {
+          if (!blob) return;
+          aboutEl.style.setProperty('--cotton-tile', `url("${URL.createObjectURL(blob)}")`);
+        }, 'image/png');
+      } else {
+        aboutEl.style.setProperty('--cotton-tile', `url("${c.toDataURL('image/png')}")`);
+      }
     } catch { /* fallback remains active */ }
   };
 
@@ -1302,31 +1640,39 @@
   };
 
   // --- Real Three.js PBR 3D Paper Envelope & Unfolding Letter Experience ---
-  const startPaperEnvelope = async () => {
-    const hostLink = query('[data-dossier-envelope]');
-    const envelopeCanvas = query('[data-envelope-canvas]');
-    const theater = query('[data-dossier-theater]');
-    if (!hostLink || !envelopeCanvas) return;
-    try {
-      await ensureDisplayFonts();
-      const { initPaperEnvelope } = await import('./scene/paper-envelope.mjs?v=crt-stage-154');
-      paperEnvelope = initPaperEnvelope({
-        hostLink,
-        canvas: envelopeCanvas,
-        theater,
-        getCopy: () => ({ ...copy(), language }),
-        reduceMotion,
-      });
-      if (paperEnvelope) {
-        body?.classList.add('envelope-3d-ready');
-        paperEnvelope.resize?.();
-      } else if (startAtFooter) {
-        document.documentElement?.classList?.remove('landing-footer');
+  let paperEnvelopePromise = null;
+  const startPaperEnvelope = () => {
+    if (paperEnvelopePromise) return paperEnvelopePromise;
+    paperEnvelopePromise = (async () => {
+      const hostLink = query('[data-dossier-envelope]');
+      const envelopeCanvas = query('[data-envelope-canvas]');
+      const theater = query('[data-dossier-theater]');
+      if (!hostLink || !envelopeCanvas) return null;
+      try {
+        await ensureDisplayFonts();
+        const { initPaperEnvelope } = await import('./scene/paper-envelope.mjs?v=crt-stage-156');
+        paperEnvelope = initPaperEnvelope({
+          hostLink,
+          canvas: envelopeCanvas,
+          theater,
+          getCopy: () => ({ ...copy(), language }),
+          reduceMotion,
+        });
+        if (paperEnvelope) {
+          body?.classList.add('envelope-3d-ready');
+          invalidateLayoutMetrics();
+          paperEnvelope.resize?.();
+        } else if (startAtFooter) {
+          document.documentElement?.classList?.remove('landing-footer');
+        }
+        return paperEnvelope;
+      } catch (error) {
+        if (startAtFooter) document.documentElement?.classList?.remove('landing-footer');
+        console.warn('3D archival paper envelope unavailable; using paper card fallback:', error);
+        return null;
       }
-    } catch (error) {
-      if (startAtFooter) document.documentElement?.classList?.remove('landing-footer');
-      console.warn('3D archival paper envelope unavailable; using paper card fallback:', error);
-    }
+    })();
+    return paperEnvelopePromise;
   };
 
   // Apply cohesive Home/Work silk-air breathing wave to the Contact finale headline
@@ -1389,6 +1735,7 @@
       try { localStorage.setItem('landing-language', language); } catch { /* storage is optional */ }
     }
     renderProject();
+    invalidateLayoutMetrics();
     stage?.setContent({ projects: list(), language, hero: heroSpec() });
     paperEnvelope?.refreshLanguage?.();
     metalPlaque?.refreshLanguage?.();
@@ -1417,14 +1764,33 @@
     return c * c * (3 - 2 * c);
   };
 
-  const aboutSectionEl = typeof document.getElementById === 'function' ? document.getElementById('about') : null;
   let handheldPaperStarted = false;
   let handheldMetalStarted = false;
+  let offscreenScenesArmed = false;
+  const idleWarmTimers = [];
+  const clearIdleWarmTimers = () => {
+    while (idleWarmTimers.length) clearTimeout(idleWarmTimers.pop());
+  };
+  const ensureOffscreenScenes = () => {
+    if (offscreenScenesArmed) return;
+    offscreenScenesArmed = true;
+    clearIdleWarmTimers();
+    bakeCottonPaperTile();
+    if (!isHandheld) {
+      Promise.resolve(startPaperEnvelope())
+        .then((env) => env?.warmUp?.())
+        .catch(() => {});
+      Promise.resolve(startContactExperience())
+        .then((plaque) => plaque?.warmUp?.())
+        .catch(() => {});
+    }
+  };
   const armHandheldScenes = (viewport) => {
     if (!isHandheld) return;
     if (!handheldPaperStarted && aboutSectionEl) {
       if (aboutSectionEl.getBoundingClientRect().top <= viewport + 320) {
         handheldPaperStarted = true;
+        bakeCottonPaperTile();
         Promise.resolve(startPaperEnvelope())
           .then(() => paperEnvelope?.warmUp?.())
           .catch(() => {});
@@ -1440,23 +1806,52 @@
       }
     }
   };
-  const cachedVars = { dolly: '', workUi: '', workExit: '', cover: '', aboutEnter: '' };
+  const cachedVars = { dolly: '', workUi: '', aboutEnter: '', carouselOpacity: '' };
+  let currentWorkUi = 0;
+  let currentCover = 1;
+  let currentCrtBoot = 0;
   let paperSettled = false;
-  const setRootVar = (key, cssName, val) => {
-    if (cachedVars[key] === val) return;
-    cachedVars[key] = val;
-    document.documentElement?.style.setProperty(cssName, val);
+  let wasInWork = false;
+  let wasOnPaper = false;
+  const isWebglReady = () => Boolean(body?.classList?.contains('webgl-ready'));
+  const clearScrollInlineStyles = () => {
+    cachedVars.dolly = '';
+    cachedVars.workUi = '';
+    cachedVars.aboutEnter = '';
+    cachedVars.carouselOpacity = '';
+    if (heroCueEl?.style) {
+      heroCueEl.style.opacity = '';
+      heroCueEl.style.transform = '';
+    }
+    if (carousel?.style) carousel.style.opacity = '';
+    if (titleStage?.style) titleStage.style.transform = '';
+    if (carouselRail?.style) carouselRail.style.transform = '';
+    if (aboutSectionEl?.style) aboutSectionEl.style.transform = '';
+  };
+  const syncCarouselOpacity = () => {
+    if (!carousel || !isWebglReady()) return;
+    const bootFade = Math.max(0, Math.min(1, 1 - currentCrtBoot * 3));
+    const op = (currentWorkUi * currentCover * bootFade).toFixed(3);
+    if (cachedVars.carouselOpacity !== op) {
+      cachedVars.carouselOpacity = op;
+      carousel.style.opacity = op;
+    }
   };
 
   const onScroll = () => {
+    if (layoutCacheDirty) refreshLayoutMetrics();
     const viewport = stableViewportHeight();
     targetScroll = window.scrollY || 0;
+    if (!startAtFooter && !offscreenScenesArmed && targetScroll > viewport * 1.15) {
+      ensureOffscreenScenes();
+    }
     armHandheldScenes(viewport);
     // Native scrollbar / touch scroll into CRT wakes the CRT & seats an ejected floppy automatically!
     if (stage && targetScroll > 12 && targetScroll < viewport * 1.4) {
       stage.ensureDiskInserted?.();
       if (!stage.powered) wakeMacintoshCrt();
     }
+    const webglActive = isWebglReady();
     const dolly = Math.min(1, targetScroll / viewport);
     // Zero-dead-scroll continuous cinema:
     // 0.00..1.00 vh: Hero -> Dolly into CRT -> Work film ring
@@ -1467,10 +1862,30 @@
     const workUiIn = sCurve((dolly - 0.72) / 0.28);
     const workUiOut = 1 - sCurve(workExit / 0.26);
     const workUi = workUiIn * workUiOut;
-    setRootVar('dolly', '--dolly', dolly.toFixed(3));
-    setRootVar('workUi', '--work-ui', workUi.toFixed(3));
-    setRootVar('workExit', '--work-exit', workExit.toFixed(3));
-    body?.classList.toggle('in-work', dolly >= 0.72);
+    currentWorkUi = workUi;
+    // Drive scroll-coupled transforms/opacity directly on leaf nodes ONLY when WebGL stage is active
+    // (preserves body:not(.webgl-ready) readable document fallback and prefers-reduced-motion: reduce!).
+    if (webglActive) {
+      const dollyKey = dolly.toFixed(3);
+      if (heroCueEl && cachedVars.dolly !== dollyKey) {
+        cachedVars.dolly = dollyKey;
+        heroCueEl.style.opacity = String(Math.max(0, 1 - dolly * 3.1).toFixed(3));
+        heroCueEl.style.transform = reduceMotion ? '' : `translate3d(${(-dolly * 28).toFixed(2)}vw, 0, 0)`;
+      }
+      const workUiKey = workUi.toFixed(3);
+      if (cachedVars.workUi !== workUiKey) {
+        cachedVars.workUi = workUiKey;
+        const invWorkUi = 1 - workUi;
+        if (titleStage) titleStage.style.transform = reduceMotion ? '' : `translate3d(0, ${(invWorkUi * 16).toFixed(2)}px, 0)`;
+        if (carouselRail) carouselRail.style.transform = reduceMotion ? '' : `translate3d(0, ${(invWorkUi * 12).toFixed(2)}px, 0)`;
+        syncCarouselOpacity();
+      }
+    }
+    const inWorkNow = dolly >= 0.72;
+    if (inWorkNow !== wasInWork) {
+      wasInWork = inWorkNow;
+      body?.classList.toggle('in-work', inWorkNow);
+    }
     // Fire a living physical momentum breath-swell the exact moment Work's title condenses into view!
     if (workUi > 0.78 && !workWasInView) {
       workWasInView = true;
@@ -1484,60 +1899,92 @@
 
     const about = aboutSectionEl || (typeof document.getElementById === 'function' ? document.getElementById('about') : null);
     if (!about) return;
-    const aboutRect = about.getBoundingClientRect();
-    const onPaper = aboutRect.top <= 48 && aboutRect.bottom > 56;
-    body?.classList.toggle('on-paper', onPaper);
-
-    // Scope --about-enter directly onto #about (ZERO global :root style recalc during Work -> About!)
-    const aboutEnterValue = sCurve(1 - aboutRect.top / (viewport * 0.90));
-    const aboutEnter = aboutEnterValue.toFixed(3);
-    if (cachedVars.aboutEnter !== aboutEnter) {
-      cachedVars.aboutEnter = aboutEnter;
-      about.style.setProperty('--about-enter', aboutEnter);
+    // Use cached document offset (updated on resize / ResizeObserver) to avoid per-scroll layout reflow
+    const aboutTop = cachedHasAbout ? (cachedAboutTop - targetScroll) : about.getBoundingClientRect().top;
+    const aboutBottom = cachedHasAbout ? (aboutTop + cachedAboutHeight) : about.getBoundingClientRect().bottom;
+    const onPaper = aboutTop <= 48 && aboutBottom > 56;
+    if (onPaper !== wasOnPaper) {
+      wasOnPaper = onPaper;
+      body?.classList.toggle('on-paper', onPaper);
     }
-    // Release the compositor scale layer once the paper has landed, keeping the 3D silk
-    // headline glyphs crisp at rest without changing the entrance choreography.
+
+    // Drive #about's entrance via direct non-inherited transform (NEVER mutate a custom property
+    // like --about-enter on #about per scroll frame, which cascades StyleRecalc & --cotton-tile
+    // across every descendant and inline SVG inside #about for ~13ms/frame!)
+    const aboutEnterValue = sCurve(1 - aboutTop / (viewport * 0.90));
     const settled = aboutEnterValue >= 0.9995;
+    if (webglActive) {
+      const aboutTransform = (settled || reduceMotion) ? '' : `translate3d(0, ${((1 - aboutEnterValue) * 40).toFixed(2)}px, 0)`;
+      if (cachedVars.aboutEnter !== aboutTransform) {
+        cachedVars.aboutEnter = aboutTransform;
+        about.style.transform = aboutTransform;
+      }
+    }
+    // Release the compositor layer once the paper has landed, keeping the 3D silk
+    // headline glyphs crisp at rest without changing the entrance choreography.
     if (paperSettled !== settled) {
       paperSettled = settled;
       about.classList.toggle('paper-settled', settled);
     }
 
     if (!stage) return;
-    const cover = sCurve(aboutRect.top / (viewport * 0.44));
-    setRootVar('cover', '--cover', cover.toFixed(3));
+    const cover = sCurve(aboutTop / (viewport * 0.44));
+    currentCover = cover;
+    syncCarouselOpacity();
     stage.setFade(cover);
-    stage.setActive(aboutRect.top > 0);
+    stage.setActive(aboutTop > 0);
   };
 
   window.addEventListener('scroll', onScroll, { passive: true });
-  window.addEventListener('resize', onScroll, { passive: true });
+  window.addEventListener('resize', () => { invalidateLayoutMetrics(); onScroll(); }, { passive: true });
 
   // Track interactive Macintosh hardware hover & clicks (Screen, Keyboard, Mouse, Power Switch!)
-  let enterWorkTimer = 0;
   const enterWorkFromHardware = () => {
-    clearTimeout(enterWorkTimer);
+    clearEnterWorkTimer();
     const dest = stableViewportHeight() * 1.04;
     stage?.ensureDiskInserted?.();
     if (stage && !stage.powered) {
-      wakeMacintoshCrt(2280);
+      wakeMacintoshCrt(1500);
     }
-    cinemaGlideTo(dest, 2380);
+    cinemaGlideTo(dest, 1500);
+  };
+
+  // Coalesce high-frequency pointermove hardware raycasting to at most once per animation frame!
+  let hwHoverRaf = 0;
+  let hwPointerX = 0;
+  let hwPointerY = 0;
+  let hwBlockedByUi = false;
+  let wasOverCrt = false;
+  const runHwHoverTest = () => {
+    hwHoverRaf = 0;
+    if (stage && (window.scrollY || 0) < stableViewportHeight() * 0.72 && !hwBlockedByUi) {
+      const hit = stage.hitTestHardware?.(hwPointerX, hwPointerY);
+      stage.setHoveredKey?.(hit?.part === 'keyboard' ? hit.keyMesh : null);
+      const over = Boolean(hit);
+      if (over !== wasOverCrt) {
+        wasOverCrt = over;
+        body?.classList.toggle('over-crt', over);
+      }
+    } else {
+      stage?.setHoveredKey?.(null);
+      if (wasOverCrt) {
+        wasOverCrt = false;
+        body?.classList.remove('over-crt');
+      }
+    }
   };
 
   window.addEventListener('pointermove', (event) => {
     // Touch scrolling should move the page, never the desktop-style pointer parallax camera.
     if (event.pointerType === 'touch') return;
     if (!reduceMotion) {
-      stage?.setPointer((event.clientX / (window.innerWidth || 1)) * 2 - 1, (event.clientY / (window.innerHeight || 1)) * 2 - 1);
+      stage?.setPointer((event.clientX / (cachedInnerW || 1)) * 2 - 1, (event.clientY / (window.innerHeight || 1)) * 2 - 1);
     }
-    if (stage && (window.scrollY || 0) < stableViewportHeight() * 0.72 && !event.target?.closest?.('header, a, button')) {
-      const hit = stage.hitTestHardware?.(event.clientX, event.clientY);
-      stage.setHoveredKey?.(hit?.part === 'keyboard' ? hit.keyMesh : null);
-      body?.classList.toggle('over-crt', Boolean(hit));
-    } else {
-      stage?.setHoveredKey?.(null);
-      body?.classList.remove('over-crt');
+    hwPointerX = event.clientX;
+    hwPointerY = event.clientY;
+    hwBlockedByUi = Boolean(event.target?.closest?.('header, a, button'));
+    if (!hwHoverRaf && typeof requestAnimationFrame === 'function') {
+      hwHoverRaf = requestAnimationFrame(runHwHoverTest);
     }
   }, { passive: true });
 
@@ -1642,7 +2089,7 @@
       if (!stage && !startAtFooter) releaseBootVeil();
     }, 3500);
     try {
-      const { createStage } = await import('./scene/stage.mjs?v=crt-stage-154');
+      const { createStage } = await import('./scene/stage.mjs?v=crt-stage-156');
       clearTimeout(bootFailsafe);
       let lastCrtBoot = -1;
       stage = await createStage({
@@ -1650,22 +2097,25 @@
         reduceMotion,
         onHeroProjectChange: syncProjectFromStage,
         onCarouselFrame: ({ position, velocity = 0, crtBoot = 0, dolly = 0 }) => {
-          // Only drive the hidden Work typography/rule canvases while Work is actually
-          // approaching or on screen (zero wasted CPU while resting on Home).
-          if (dolly > 0.58) {
+          // Only drive the Work typography/rule canvases while Work's UI is actually visible
+          // (zero wasted DOM transforms or 2D canvas redraws on Home or during Work -> About!).
+          if (dolly > 0.58 && currentWorkUi > 0.002) {
+            const entered = !workUiWasVisible;
             workUiWasVisible = true;
-            syncKineticWorkUi(position, velocity);
+            syncKineticWorkUi(position, velocity, entered);
           } else if (workUiWasVisible) {
             workUiWasVisible = false;
             for (const { wrap } of slideHeaders) setSilkActive(wrap, false);
           }
           if (Math.abs(crtBoot - lastCrtBoot) > 0.004) {
             lastCrtBoot = crtBoot;
-            document.documentElement?.style.setProperty('--crt-boot', crtBoot.toFixed(3));
+            currentCrtBoot = crtBoot;
+            syncCarouselOpacity();
           }
         },
       });
       body.classList.add('webgl-ready');
+      invalidateLayoutMetrics();
       if (stage.booting && !startAtFooter) {
         body.classList.add('booting');
         let skipOnce = null;
@@ -1701,6 +2151,7 @@
       clearTimeout(bootFailsafe);
       console.warn('WebGL stage unavailable; using the document fallback:', error);
       body?.classList.remove('webgl-ready');
+      clearScrollInlineStyles();
       if (!startAtFooter) releaseBootVeil();
       stageCanvas.classList?.add('stage-fallback');
     }
@@ -1713,47 +2164,63 @@
   };
 
   // --- Contact Full-Bleed 3D Architectural CNC Titanium Gallery Stage ----
-  const startContactExperience = async () => {
-    const contactSection = typeof document.getElementById === 'function' ? document.getElementById('contact') : null;
-    const metalCanvas = query('[data-metal-canvas]');
-    const metalSlot = query('[data-metal-slot]');
-    if (!contactSection || !metalCanvas) return;
-    try {
-      await ensureDisplayFonts();
-      const { initMetalPlaque } = await import('./scene/metal-plaque.mjs?v=crt-stage-154');
-      metalPlaque = initMetalPlaque({
-        section: contactSection,
-        canvas: metalCanvas,
-        slotEl: metalSlot,
-        getCopy: () => ({ ...copy(), language }),
-        reduceMotion,
-      });
-      if (metalPlaque) {
-        body?.classList.add('metal-3d-ready');
-        metalPlaque.resize?.();
-        if (startAtFooter) metalPlaque.warmUp?.();
-      } else if (startAtFooter) {
-        document.documentElement?.classList?.remove('landing-footer');
+  let contactExperiencePromise = null;
+  const startContactExperience = () => {
+    if (contactExperiencePromise) return contactExperiencePromise;
+    contactExperiencePromise = (async () => {
+      const contactSection = typeof document.getElementById === 'function' ? document.getElementById('contact') : null;
+      const metalCanvas = query('[data-metal-canvas]');
+      const metalSlot = query('[data-metal-slot]');
+      if (!contactSection || !metalCanvas) return null;
+      try {
+        await ensureDisplayFonts();
+        const { initMetalPlaque } = await import('./scene/metal-plaque.mjs?v=crt-stage-156');
+        metalPlaque = initMetalPlaque({
+          section: contactSection,
+          canvas: metalCanvas,
+          slotEl: metalSlot,
+          getCopy: () => ({ ...copy(), language }),
+          reduceMotion,
+        });
+        if (metalPlaque) {
+          body?.classList.add('metal-3d-ready');
+          invalidateLayoutMetrics();
+          metalPlaque.resize?.();
+          if (startAtFooter) metalPlaque.warmUp?.();
+        } else if (startAtFooter) {
+          document.documentElement?.classList?.remove('landing-footer');
+        }
+        return metalPlaque;
+      } catch (error) {
+        if (startAtFooter) document.documentElement?.classList?.remove('landing-footer');
+        console.warn('3D CNC titanium studio unavailable; using fallback card:', error);
+        return null;
       }
-    } catch (error) {
-      if (startAtFooter) document.documentElement?.classList?.remove('landing-footer');
-      console.warn('3D CNC titanium studio unavailable; using fallback card:', error);
-    }
+    })();
+    return contactExperiencePromise;
   };
 
   const scheduleIdleWarmups = () => {
     // Phones initialize About / Contact only as they approach (see armHandheldScenes)
-    // so entering Work only keeps the single light stage scene in memory.
-    if (isHandheld) return;
-    const idle = typeof window.requestIdleCallback === 'function'
-      ? (fn, delay) => setTimeout(() => window.requestIdleCallback(fn, { timeout: 600 }), delay)
-      : (fn, delay) => setTimeout(fn, delay);
-    // Staggered off-scroll GPU shader compilation right after boot so Work -> About -> Contact has ZERO freeze!
-    idle(() => paperEnvelope?.warmUp?.(), 950);
-    idle(() => metalPlaque?.warmUp?.(), 1550);
+    // and #footer deep-links manage their own Contact-first init sequence.
+    if (isHandheld || startAtFooter) return;
+    // Split offscreen scene creation and async WebGL shader warm-up across separate timed slices
+    // strictly after Home's boot completes, while leaving offscreenScenesArmed false until they run
+    // so early nav clicks or fast scrolls can still trigger immediate ensureOffscreenScenes()!
+    idleWarmTimers.push(setTimeout(() => { bakeCottonPaperTile(); }, 1420));
+    idleWarmTimers.push(setTimeout(() => {
+      startPaperEnvelope()
+        .then((env) => env?.warmUp?.())
+        .catch(() => {});
+    }, 1560));
+    idleWarmTimers.push(setTimeout(() => {
+      offscreenScenesArmed = true;
+      startContactExperience()
+        .then((plaque) => plaque?.warmUp?.())
+        .catch(() => {});
+    }, 1920));
   };
 
-  if (!startAtFooter) bakeCottonPaperTile();
   applyLanguage(language, false);
   if (startAtFooter) {
     pinFooterLanding();
@@ -1791,9 +2258,6 @@
       // Contact is the only visible scene on a #footer landing; load the offscreen
       // About envelope once the titanium studio is initialized.
       Promise.resolve(startContactExperience()).then(() => startPaperEnvelope());
-    } else {
-      startPaperEnvelope();
-      startContactExperience();
     }
   } else if (startAtFooter) {
     handheldPaperStarted = true;
@@ -1801,9 +2265,10 @@
     Promise.resolve(startContactExperience()).then(() => startPaperEnvelope());
   }
   scheduleIdleWarmups();
+  let initialFontsLoaded = false;
   document.fonts?.ready?.then(() => {
-    paperEnvelope?.refreshLanguage?.();
-    metalPlaque?.refreshLanguage?.();
+    if (initialFontsLoaded) return;
+    initialFontsLoaded = true;
     keepFooterInView();
   });
 })();

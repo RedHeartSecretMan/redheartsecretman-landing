@@ -4,6 +4,9 @@ import { test } from 'node:test';
 import { resolveRenderQuality, classifyGpu, QUALITY_TIERS, QUALITY_PROFILES, normalizeQualityTier } from '../scene/quality.mjs';
 import { createPlaqueCord } from '../scene/plaque-cord.mjs';
 import { splitMixedScriptRuns, measureMixedLayout, paintMixedLayout } from '../scene/plaque-text-layout.mjs';
+import { createNoiseLutTexture, IGN_DITHER_GLSL, mergeStaticGeometries } from '../scene/gpu-utils.mjs';
+import { LIVE_PANEL_RECT, paintProjectCardLive } from '../scene/cards.mjs';
+import * as THREE from '../vendor/three.module.js';
 
 const read = (name) => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
 
@@ -31,10 +34,12 @@ test('three quality tiers cover 4K, 2K and 1080p minimum with automatic selectio
   assert.equal(phone.tier, '1080p');
   assert.deepEqual([phone.cardWidth, phone.cardHeight], [1920, 1200]);
   assert.equal(phone.msaaSamples, 2);
-  assert.ok(phone.maxPixelRatio <= 1.5);
-  assert.equal(phone.envelopePixelRatio, 1.5);
-  assert.equal(phone.plaquePixelRatio, 1.25);
-  assert.equal(phone.cardMipmaps, false);
+  assert.equal(phone.maxPixelRatio, 2);
+  assert.equal(phone.envelopePixelRatio, 2);
+  assert.equal(phone.plaquePixelRatio, 2);
+  assert.equal(phone.cardMipmaps, true);
+  assert.equal(phone.envelopeTextureScale, 1);
+  assert.equal(phone.plaqueTextureScale, 1);
 
   const windowsIntegrated = resolveRenderQuality({
     userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140',
@@ -49,9 +54,10 @@ test('three quality tiers cover 4K, 2K and 1080p minimum with automatic selectio
   assert.equal(windowsIntegrated.tier, '1080p');
   assert.deepEqual([windowsIntegrated.cardWidth, windowsIntegrated.cardHeight], [1920, 1200]);
   assert.equal(windowsIntegrated.msaaSamples, 2);
-  assert.equal(windowsIntegrated.fogOctaves, 4);
-  assert.equal(windowsIntegrated.cardUpdateMs, 58);
-  assert.ok(windowsIntegrated.maxPixelRatio > 1 && windowsIntegrated.maxPixelRatio < 1.5);
+  assert.equal(windowsIntegrated.fogOctaves, 5);
+  assert.equal(windowsIntegrated.cardMipmaps, true);
+  assert.ok(windowsIntegrated.cardUpdateMs <= 40);
+  assert.equal(windowsIntegrated.maxPixelRatio, 2);
 
   const windowsDedicated = resolveRenderQuality({
     userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140',
@@ -84,8 +90,8 @@ test('three quality tiers cover 4K, 2K and 1080p minimum with automatic selectio
   assert.deepEqual([windowsMidDedicated.cardWidth, windowsMidDedicated.cardHeight], [2560, 1600]);
   assert.equal(windowsMidDedicated.msaaSamples, 4);
   assert.equal(windowsMidDedicated.fogOctaves, 5);
-  assert.equal(windowsMidDedicated.envelopeTextureScale, 0.8);
-  assert.equal(windowsMidDedicated.plaqueTextureScale, 0.75);
+  assert.equal(windowsMidDedicated.envelopeTextureScale, 1);
+  assert.equal(windowsMidDedicated.plaqueTextureScale, 1);
 
   const mac = resolveRenderQuality({
     userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/140',
@@ -100,7 +106,7 @@ test('three quality tiers cover 4K, 2K and 1080p minimum with automatic selectio
   assert.equal(mac.msaaSamples, 4);
   assert.equal(mac.maxPixelRatio, 2.5);
   assert.equal(mac.envelopePixelRatio, 2.5);
-  assert.equal(mac.plaquePixelRatio, 2);
+  assert.equal(mac.plaquePixelRatio, 2.25);
 
   const intelMac = resolveRenderQuality({
     userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/140',
@@ -146,11 +152,19 @@ test('three quality tiers cover 4K, 2K and 1080p minimum with automatic selectio
 
   for (const tier of QUALITY_TIERS) {
     const p = QUALITY_PROFILES[tier];
-    assert.ok(p.envelopePixelRatio > 0 && p.envelopeTextureScale > 0 && p.envelopeShadowMap > 0);
-    assert.ok(p.plaquePixelRatio > 0 && p.plaqueTextureScale > 0);
+    assert.ok(p.envelopePixelRatio >= 2 && p.envelopeTextureScale === 1 && p.envelopeShadowMap >= 1024);
+    assert.ok(p.plaquePixelRatio >= 2 && p.plaqueTextureScale === 1);
+    assert.ok(p.livePanelWidth >= 700 && p.livePanelHeight >= 640);
+    assert.ok(p.smokeWidth >= 320 && p.smokeHeight >= 200);
+    assert.ok(p.bloomLevels === 3 || p.bloomLevels === 4);
+    assert.equal(p.cardMipmaps, true);
+    assert.equal(p.fogOctaves, 5);
   }
-  assert.ok(QUALITY_PROFILES['4k'].plaqueTextureScale > QUALITY_PROFILES['2k'].plaqueTextureScale);
-  assert.ok(QUALITY_PROFILES['2k'].plaqueTextureScale > QUALITY_PROFILES['1080p'].plaqueTextureScale);
+  assert.equal(QUALITY_PROFILES['4k'].bloomLevels, 4);
+  assert.equal(QUALITY_PROFILES['2k'].bloomLevels, 3);
+  assert.equal(QUALITY_PROFILES['1080p'].bloomLevels, 3);
+  assert.ok(QUALITY_PROFILES['4k'].cardWidth > QUALITY_PROFILES['2k'].cardWidth);
+  assert.ok(QUALITY_PROFILES['2k'].cardWidth > QUALITY_PROFILES['1080p'].cardWidth);
 });
 
 test('GPU classification and resource fallbacks cover common desktop and mobile setups', () => {
@@ -364,6 +378,21 @@ test('the unified plaque rope simulates elastic stretching, rope flicks and full
   assert.ok(Math.abs(cord.restLength - (3.9 - (4.5 - restLength))) < 0.05);
   stepFor(4.0);
   assert.ok(Math.hypot(cord.offsetX, cord.offsetY) < 0.3, 'plaque should settle under the moved anchor');
+
+  // Violent rapid back-and-forth whips stay physically bounded without exploding speeds or NaNs.
+  cord.reset();
+  cord.beginDrag();
+  for (let i = 0; i < 30; i += 1) {
+    cord.dragToOffset(i % 2 === 0 ? 5.5 : -5.5, i % 3 === 0 ? 2.6 : -2.6);
+    cord.step(dt);
+    assert.ok(Number.isFinite(cord.velocityX) && Number.isFinite(cord.velocityY));
+    assert.ok(Math.hypot(cord.velocityX, cord.velocityY) <= 18.5, 'plaque speed stays physically bounded');
+  }
+  cord.release();
+  stepFor(0.5);
+  for (let i = 0; i < cord.nodeCount * 3; i += 1) {
+    assert.ok(Number.isFinite(cord.nodes[i]), 'rope nodes stay finite after rapid whip');
+  }
 });
 
 test('the plaque scene wires the XPBD cord, full-page drag and clip-rod overlay', () => {
@@ -602,26 +631,68 @@ test('mixed Chinese, Latin and numeric plaque text aligns on optical ink centers
 test('homepage backdrop and floor fog sample one synchronized smoke field', () => {
   const stage = read('scene/stage.mjs');
   assert.match(stage, /const SMOKE_FIELD_GLSL = \/\* glsl \*\/ `[\s\S]*?float smokeField\(/);
-  assert.equal((stage.match(/\$\{SMOKE_FIELD_GLSL\}/g) || []).length, 2);
+  // Smoke field is evaluated ONCE into shared smokeFieldTarget FBO, then sampled by backdrop, rear fog & floor mist
+  assert.equal((stage.match(/\$\{SMOKE_FIELD_GLSL\}/g) || []).length, 1);
+  assert.equal((stage.match(/\$\{SMOKE_MAPPING_GLSL\}/g) || []).length, 3);
   assert.equal((stage.match(/float fbm\(vec2 p\)/g) || []).length, 1);
   assert.equal((stage.match(/float noise\(vec2 p\)/g) || []).length, 1);
+  assert.match(stage, /smokeFieldTarget/);
+  assert.match(stage, /uniform sampler2D tSmokeField;/);
   assert.doesNotMatch(stage, /smokeDensity/);
   assert.doesNotMatch(stage, /uniform float seed|seed:\s*\{|layer\.speed|time \* 0\.85/);
   assert.match(stage, /const smokeTime = reduceMotion \? 0 : time;/);
+  assert.match(stage, /smokePassMat\.uniforms\.time\.value = smokeTime;/);
   assert.match(stage, /studioBgMat\.uniforms\.time\.value = smokeTime;/);
   assert.match(stage, /backFogMat\.uniforms\.time\.value = smokeTime;/);
   assert.match(stage, /layer\.mat\.uniforms\.time\.value = smokeTime;/);
   assert.match(stage, /vec2 backdropSmokeUv\(vec2 screenUv\)/);
   assert.equal((stage.match(/backdropSmokeUv\(screenUv\)/g) || []).length, 2);
-  assert.match(stage, /vec2 p = \(backdropUv - vec2\(0\.5, 0\.46\)\) \* vec2\(3\.35, 2\.25\);/);
+  assert.match(stage, /vec2 p = \(uv - vec2\(0\.5, 0\.46\)\) \* vec2\(3\.35, 2\.25\);/);
   assert.doesNotMatch(stage, /screenUv\.x \* 1\.013|vWorldXZ\.x \* 0\.29|layerOffset|daisClearRange|contactClear|sdBox2|footMask|contactSource/);
   assert.match(stage, /float cloudMask = smoothstep\(0\.14, 0\.82, n0\);/);
   assert.match(stage, /vec2 flowWarp = vec2\(n0 - 0\.5, nLit - 0\.5\) \* 0\.86;/);
   assert.match(stage, /float baseProx = 1\.0 - exp\(-rawProx \* 1\.18\);/);
   assert.match(stage, /float contactEmission = baseProx \* \(0\.12 \+ 0\.88 \* cloudMask\);/);
   assert.match(stage, /pos\.z \+= 0\.004 \* w;/);
-  assert.match(stage, /yOff: -0\.006/);
   assert.match(stage, /layer\.mat\.uniforms\.deviceCenterXZ\.value\.set/);
+});
+
+test('shared GPU acceleration utilities build periodic noise LUTs, IGN dither and merged static meshes', () => {
+  const lut = createNoiseLutTexture(64, 1984);
+  assert.equal(lut.image.width, 64);
+  assert.equal(lut.image.height, 64);
+  assert.equal(lut.image.data.length, 64 * 64 * 4);
+  assert.equal(lut.wrapS, THREE.RepeatWrapping);
+  assert.equal(lut.wrapT, THREE.RepeatWrapping);
+  assert.equal(lut.generateMipmaps, false);
+
+  assert.match(IGN_DITHER_GLSL, /float ignDither\(vec2 coord, float phase\)/);
+  assert.match(IGN_DITHER_GLSL, /float ignTriDither\(vec2 coord\)/);
+
+  const boxA = new THREE.BoxGeometry(1, 1, 1);
+  const boxB = new THREE.BoxGeometry(2, 1, 1);
+  const nonIndexed = boxB.toNonIndexed();
+  const mat = new THREE.Matrix4().makeTranslation(3, 0, 0);
+  const merged = mergeStaticGeometries([
+    { geometry: boxA },
+    { geometry: nonIndexed, matrix: mat },
+  ]);
+  assert.equal(
+    merged.attributes.position.count,
+    boxA.attributes.position.count + nonIndexed.attributes.position.count,
+  );
+  assert.equal(
+    merged.index.count,
+    boxA.index.count + nonIndexed.attributes.position.count,
+  );
+  assert.ok(merged.boundingSphere.radius > 2);
+  boxA.dispose();
+  boxB.dispose();
+  nonIndexed.dispose();
+  merged.dispose();
+
+  assert.equal(typeof paintProjectCardLive, 'function');
+  assert.ok(LIVE_PANEL_RECT.x > 0 && LIVE_PANEL_RECT.w > 500 && LIVE_PANEL_RECT.h > 500);
 });
 
 test('home hero subtitle dissolves into luminous noise-worn mist', () => {
@@ -674,4 +745,28 @@ test('every WebGL pipeline consumes the shared three-tier render quality', () =>
   assert.doesNotMatch(paper, /handheld \?/);
   assert.doesNotMatch(plaque, /handheld \?/);
   assert.doesNotMatch(read('scene/quality.mjs'), /'720p': \{/);
+});
+
+test('0.1.2 interaction physics, interruptible glide, viewport envelope and C1 noise LUT stay wired', async () => {
+  const { NOISE_LUT_GLSL } = await import('../scene/gpu-utils.mjs');
+  const script = read('redirect.js');
+  const stage = read('scene/stage.mjs');
+  const paper = read('scene/paper-envelope.mjs');
+  const plaque = read('scene/metal-plaque.mjs');
+
+  assert.match(NOISE_LUT_GLSL, /float noiseLut1\(/);
+  assert.match(paper, /NOISE_LUT_GLSL/);
+  assert.match(plaque, /NOISE_LUT_GLSL/);
+  assert.match(stage, /releaseDrag\(/);
+  assert.match(stage, /coastImpulse\(/);
+  assert.match(stage, /const activeSlot = projCount \? \(liveIndex % projCount\) : -1;/);
+  assert.match(plaque, /let freeSpin = false;/);
+  assert.match(plaque, /const captureSpinToFace =/);
+  assert.match(plaque, /clipRopeRenderer\.debug\.checkShaderErrors = false;/);
+  assert.match(paper, /is-viewport-stage/);
+  assert.match(paper, /camera\.setViewOffset\(/);
+  assert.match(paper, /placementDirty/);
+  assert.match(script, /let cinemaToken = 0;/);
+  assert.match(script, /isWebglReady\(/);
+  assert.match(script, /setSilkActive\(wrap, workUiWasVisible && ease > 0\.02\)/);
 });

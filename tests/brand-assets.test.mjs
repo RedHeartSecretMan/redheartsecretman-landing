@@ -3,6 +3,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { test } from 'node:test';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const licenses = readFileSync(new URL('../licenses.html', import.meta.url), 'utf8');
 const favicon = readFileSync(new URL('../favicon.svg', import.meta.url), 'utf8');
 const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
 const readmeZh = readFileSync(new URL('../README.zh-CN.md', import.meta.url), 'utf8');
@@ -32,7 +33,7 @@ test('brand Tiger-Wang crest assets and favicon match the current homepage', () 
 
 test('release version matches VERSION, boot screen and docs', () => {
   const escaped = version.replace(/\./g, '\\.');
-  assert.equal(version, '0.1.1');
+  assert.equal(version, '0.1.2');
   assert.ok(stage.includes(`fillText('v${version}  ·  REDHEARTSECRETMAN.TOP'`));
   assert.match(changelog, new RegExp(`## ${escaped} —`));
   assert.doesNotMatch(changelog, /发布于|2026-12-\d{2}/);
@@ -47,6 +48,7 @@ test('cache versions stay on entry imports and out of scene internals', () => {
   assert.ok(stamp);
   assert.ok(html.includes(`scene/stage.mjs?v=${stamp}`));
   assert.ok(html.includes(`redirect.js?v=${stamp}`));
+  assert.ok(licenses.includes(`styles.css?v=${stamp}`));
   for (const name of ['stage.mjs', 'paper-envelope.mjs', 'metal-plaque.mjs']) {
     assert.ok(script.includes(`./scene/${name}?v=${stamp}`));
   }

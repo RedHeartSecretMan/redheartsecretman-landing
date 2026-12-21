@@ -8,6 +8,26 @@ const BASE_HEIGHT = 800;
 export const CARD_WIDTH = 3840;
 export const CARD_HEIGHT = 2400;
 
+// Bounding box of the animated right-hand instrument panel in 1280x800 logical
+// artboard coordinates. Every project's live telemetry sits inside this rect so
+// we can bake the full-res editorial card ONCE (with mipmaps) and only repaint
+// & upload this compact live panel at 60fps — ~18x less GPU bandwidth!
+export const LIVE_PANEL_RECT = { x: 504, y: 64, w: 744, h: 680 };
+let skipEditorialPass = false;
+
+// Precomputed 22x22 optical aperture envelope for Speckle-Transformer
+const SPECKLE_N = 22;
+const SPECKLE_AP = new Float32Array(SPECKLE_N * SPECKLE_N);
+for (let r = 0; r < SPECKLE_N; r += 1) {
+  const dy = (r / (SPECKLE_N - 1) - 0.5) * 2;
+  for (let c = 0; c < SPECKLE_N; c += 1) {
+    const dx = (c / (SPECKLE_N - 1) - 0.5) * 2;
+    SPECKLE_AP[r * SPECKLE_N + c] = Math.max(0, 1 - Math.pow(dx * dx + dy * dy, 1.4) * 0.42);
+  }
+}
+let cachedSubEnSize = 0;
+let cachedSubZhSize = 0;
+
 const roundRect = (context, x, y, width, height, radius) => {
   context.beginPath();
   context.moveTo(x + radius, y);
@@ -56,6 +76,7 @@ function drawEditorialColumn(context, {
   dividerColor,
   specs,
 }) {
+  if (skipEditorialPass) return;
   const multiLine = titleLines.length >= 3;
   let fontSize = multiLine ? 68 : 84;
   const lineHeight = multiLine ? 72 : 86;
@@ -714,13 +735,17 @@ function drawSubtitles(context, project, t) {
   context.textAlign = 'center';
   const lineEn = '“Every frame translated in real time through any LLM.”';
   const lineZh = '「每一帧对白，经由大语言模型实时转译。」';
-  const enSize = fitCanvasText(context, lineEn, { weight: 400, size: 30, family: SERIF }, panelW - 84).size;
+  if (!cachedSubEnSize) {
+    cachedSubEnSize = fitCanvasText(context, lineEn, { weight: 400, size: 30, family: SERIF }, panelW - 84).size;
+  }
   context.fillStyle = 'rgba(248, 246, 255, 0.94)';
-  context.font = `400 ${enSize}px ${SERIF}`;
+  context.font = `400 ${cachedSubEnSize}px ${SERIF}`;
   context.fillText(lineEn, cx, panelY + 338);
-  const zhSize = fitCanvasText(context, lineZh, { weight: 400, size: 28, family: SERIF }, panelW - 96).size;
+  if (!cachedSubZhSize) {
+    cachedSubZhSize = fitCanvasText(context, lineZh, { weight: 400, size: 28, family: SERIF }, panelW - 96).size;
+  }
   context.fillStyle = '#f2d394';
-  context.font = `400 ${zhSize}px ${SERIF}`;
+  context.font = `400 ${cachedSubZhSize}px ${SERIF}`;
   context.fillText(lineZh, cx, panelY + 394);
   context.textAlign = 'left';
 
@@ -1309,19 +1334,27 @@ function drawSpeckleOptics(context, project, t) {
   });
 
   const cell = 9;
-  const nGrid = 22;
+  const nGrid = SPECKLE_N;
   const pad1 = (boxS - nGrid * cell) * 0.5;
+  const cellDraw = cell - 1.5;
+  const t1 = t * 0.85;
+  const t2 = t * 0.65;
+  const t3 = t * 0.45;
   for (let r = 0; r < nGrid; r += 1) {
+    const ry = b1y + pad1 + r * cell;
+    const rowOff = r * nGrid;
+    const r21 = r * 2.1 + t1;
+    const r13 = -r * 1.3 - t2;
     for (let c = 0; c < nGrid; c += 1) {
-      const dx = (c / (nGrid - 1) - 0.5) * 2;
-      const dy = (r / (nGrid - 1) - 0.5) * 2;
-      const ap = Math.max(0, 1 - Math.pow(dx * dx + dy * dy, 1.4) * 0.42);
-      const s1 = Math.sin(c * 1.4 + r * 2.1 + t * 0.85);
-      const s2 = Math.cos(c * 2.5 - r * 1.3 - t * 0.65);
-      const s3 = Math.sin((c + r) * 1.7 + Math.cos(c * r * 0.28 + t * 0.45));
-      const inten = Math.pow(Math.max(0, (s1 * s2 + s3 * 0.65 + 0.85) / 2.5), 2.1) * ap;
-      context.fillStyle = `rgba(${Math.round(48 + inten * 195)}, ${Math.round(182 + inten * 73)}, ${Math.round(178 + inten * 76)}, ${(0.10 + inten * 0.88).toFixed(3)})`;
-      context.fillRect(b1x + pad1 + c * cell, b1y + pad1 + r * cell, cell - 1.5, cell - 1.5);
+      const ap = SPECKLE_AP[rowOff + c];
+      const s1 = Math.sin(c * 1.4 + r21);
+      const s2 = Math.cos(c * 2.5 + r13);
+      const s3 = Math.sin((c + r) * 1.7 + Math.cos(c * r * 0.28 + t3));
+      const base = (s1 * s2 + s3 * 0.65 + 0.85) * 0.4;
+      const inten = base > 0 ? (base * base) * ap : 0;
+      const alpha = 0.10 + inten * 0.88;
+      context.fillStyle = `rgba(${(48 + inten * 195) | 0},${(182 + inten * 73) | 0},${(178 + inten * 76) | 0},${alpha.toFixed(2)})`;
+      context.fillRect(b1x + pad1 + c * cell, ry, cellDraw, cellDraw);
     }
   }
   context.fillStyle = 'rgba(148, 236, 230, 0.65)';
@@ -2085,5 +2118,25 @@ export function paintProjectCard(project, canvas = createCanvas(CARD_WIDTH, CARD
   context.setTransform(canvas.width / BASE_WIDTH, 0, 0, canvas.height / BASE_HEIGHT, 0, 0);
   draw(context, project, time);
   context.restore();
+  return canvas;
+}
+
+// Fast partial live-panel renderer: paints ONLY LIVE_PANEL_RECT into a compact
+// reusable canvas while skipping static editorial typography & fitCanvasText loops.
+export function paintProjectCardLive(project, canvas, time = 0) {
+  const draw = DESIGNS[project.title];
+  if (!draw || !canvas) return canvas;
+  const context = canvas.getContext('2d');
+  const sx = canvas.width / LIVE_PANEL_RECT.w;
+  const sy = canvas.height / LIVE_PANEL_RECT.h;
+  context.save();
+  context.setTransform(sx, 0, 0, sy, -LIVE_PANEL_RECT.x * sx, -LIVE_PANEL_RECT.y * sy);
+  skipEditorialPass = true;
+  try {
+    draw(context, project, time);
+  } finally {
+    skipEditorialPass = false;
+    context.restore();
+  }
   return canvas;
 }

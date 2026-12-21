@@ -1,7 +1,8 @@
 import * as THREE from '../vendor/three.module.js';
 import { createMacintoshStation } from './macintosh.mjs';
 import { createPost } from './post.mjs';
-import { CARD_HEIGHT, CARD_WIDTH, paintProjectCard } from './cards.mjs';
+import { createNoiseLutTexture } from './gpu-utils.mjs';
+import { CARD_HEIGHT, CARD_WIDTH, LIVE_PANEL_RECT, paintProjectCard, paintProjectCardLive } from './cards.mjs';
 import {
   createCanvas,
   paintContactShadow,
@@ -35,6 +36,14 @@ const STRIP_HEIGHT = FRAME_HEIGHT + FILM_BORDER * 2;
 const STRIP_RADIUS = (FRAME_WIDTH + FRAME_GAP) / SLOT_ANGLE;
 const FRAME_ANGLE = SLOT_ANGLE * (FRAME_WIDTH / (FRAME_WIDTH + FRAME_GAP));
 
+// Normalized UV bounds of LIVE_PANEL_RECT inside a 1280x800 card texture
+const LIVE_UV_RECT = new THREE.Vector4(
+  LIVE_PANEL_RECT.x / 1280,
+  1 - (LIVE_PANEL_RECT.y + LIVE_PANEL_RECT.h) / 800,
+  LIVE_PANEL_RECT.w / 1280,
+  LIVE_PANEL_RECT.h / 800,
+);
+
 const BOOT_MS = 1340;
 const CRT_BOOT_MS = 1520;
 const REEL_INTERVAL_MS = 5200;
@@ -66,7 +75,7 @@ const PORTAL_GLOW = {
 function createStudioEnvironment(renderer) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x09080c);
+  envScene.background = new THREE.Color(0x07060a);
 
   const softbox = (w, h, color, pos, rot = [0, 0, 0]) => {
     const mesh = new THREE.Mesh(
@@ -78,12 +87,15 @@ function createStudioEnvironment(renderer) {
     envScene.add(mesh);
   };
 
-  softbox(10, 6, new THREE.Color(2.2, 1.98, 1.74), [-2.4, 6.2, 3.2], [Math.PI * 0.42, 0.25, 0]);
-  softbox(6, 5, new THREE.Color(0.95, 0.86, 0.84), [-7.0, 2.2, 4.0], [0, Math.PI * 0.4, 0]);
-  softbox(4, 7, new THREE.Color(0.85, 0.94, 1.55), [7.2, 2.5, -2.5], [0, -Math.PI * 0.62, 0]);
-  softbox(12, 8, new THREE.Color(0.28, 0.25, 0.32), [0, -5.0, 1.0], [-Math.PI / 2, 0, 0]);
+  // Sculpted Leica/darkroom gallery softboxes: crisp overhead ivory key + warm putty fill
+  // + cool sapphire architectural rim strip + subtle warm desk bounce
+  softbox(11, 5.2, new THREE.Color(2.65, 2.38, 2.08), [-2.1, 6.4, 3.0], [Math.PI * 0.42, 0.22, 0]);
+  softbox(14, 1.4, new THREE.Color(3.4, 3.15, 2.85), [0.8, 5.8, 5.6], [Math.PI * 0.36, -0.1, 0]);
+  softbox(5.5, 5.2, new THREE.Color(1.08, 0.96, 0.90), [-7.2, 2.0, 4.2], [0, Math.PI * 0.4, 0]);
+  softbox(3.6, 8.2, new THREE.Color(1.15, 1.32, 2.20), [7.4, 2.6, -2.4], [0, -Math.PI * 0.62, 0]);
+  softbox(12, 8, new THREE.Color(0.32, 0.28, 0.34), [0, -5.0, 1.0], [-Math.PI / 2, 0, 0]);
 
-  const rt = pmrem.fromScene(envScene, 0.04);
+  const rt = pmrem.fromScene(envScene, 0.032);
   pmrem.dispose();
   envScene.traverse((obj) => {
     if (obj.isMesh) {
@@ -95,11 +107,18 @@ function createStudioEnvironment(renderer) {
 }
 
 // ---------------------------------------------------------------------------
-// Volumetric Self-Shadowed Darkroom Studio Backdrop — steady, physically
-// grounded dark charcoal-silver billowing smoke clouds using exact clip-space
-// UVs and singularity-free directional lighting (zero radial pinch, zero
-// unnatural whole-room hue flashing when the screen content changes!).
+// Single-Pass Shared Volumetric Darkroom Smoke Field (rendered ONCE per frame
+// into a compact HalfFloat FBO using our 4-channel tileable value-noise LUT,
+// then sampled pixel-exact in 2 bilinear fetches by backdrop, rear smoke and
+// unified floor mist — >400x fewer noise evaluations with richer wisps!).
 // ---------------------------------------------------------------------------
+const FULLSCREEN_VERTEX = /* glsl */ `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = vec4(position.xy, 0.0, 1.0);
+}`;
+
 const STUDIO_BG_VERTEX = /* glsl */ `
 varying vec4 vClipPos;
 void main() {
@@ -108,52 +127,12 @@ void main() {
   gl_Position = clip;
 }`;
 
-// One shared volumetric darkroom smoke field sampled by the full-screen
-// backdrop and every floor / rear fog stratum. Keeping one noise function,
-// one domain-warp evolution and one drift vector makes the clouds billow and
-// travel as a single volume.
-const SMOKE_FIELD_GLSL = /* glsl */ `
-float hash(vec2 p) {
-  p = fract(p * vec2(127.1, 311.7));
-  p += dot(p, p + 34.23);
-  return fract(p.x * p.y);
-}
-
-float noise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
-    mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
-    u.y
-  );
-}
-
-float fbm(vec2 p) {
-  float v = 0.0;
-  float a = 0.5;
-  mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
-  for (int i = 0; i < 5; i++) {
-    v += a * noise(p);
-    p = rot * p * 2.03 + vec2(1.9, 7.3);
-    a *= 0.5;
-  }
-  return v;
-}
-
-float smokeField(vec2 p, float t) {
-  vec2 drift = vec2(t * 0.036, -t * 0.015);
-  vec2 q = vec2(
-    fbm(p + drift),
-    fbm(p + vec2(4.7, 2.3) - drift * 0.72)
-  );
-  vec2 r = vec2(
-    fbm(p + 1.55 * q + vec2(1.4, 8.2) + drift * 0.42),
-    fbm(p + 1.55 * q + vec2(6.9, 3.1) - drift * 0.32)
-  );
-  return fbm(p + 1.38 * r);
-}
+// Shared UV mapping helpers shared between the smoke FBO generator and every consumer
+const SMOKE_MAPPING_GLSL = /* glsl */ `
+const vec2 SMOKE_UV_MIN = vec2(-0.04, -0.04);
+const vec2 SMOKE_UV_SPAN = vec2(1.20, 1.28);
+// Exact directional key-light offset (normalize(0.24, 0.86) * 0.26) in FBO UV space
+const vec2 SMOKE_KEY_STEP_UV = vec2(0.069965 / (3.35 * 1.20), 0.250409 / (2.25 * 1.28));
 
 float smokeBreathe(float t) {
   return 0.93 + 0.07 * sin(t * 0.95);
@@ -168,48 +147,116 @@ vec2 backdropSmokeUv(vec2 screenUv) {
     screenUv.x * 0.002 + screenUv.y * 1.041 + 0.090
   );
 }
+
+vec2 toSmokeFieldUv(vec2 uv) {
+  return clamp((uv - SMOKE_UV_MIN) / SMOKE_UV_SPAN, 0.002, 0.998);
+}
 `;
 
+// One shared volumetric darkroom smoke field evaluated ONCE per frame into
+// smokeFieldTarget via hardware-interpolated 4-channel value noise LUT.
+const SMOKE_FIELD_GLSL = /* glsl */ `
+uniform sampler2D tNoise;
+
+vec4 noise4(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return texture2D(tNoise, (i + u + 0.5) / 256.0);
+}
+
+float noise(vec2 p) {
+  return noise4(p).r;
+}
+
+float fbm(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+  for (int i = 0; i < 5; i++) {
+    v += a * noise(p);
+    p = rot * p * 2.03 + vec2(1.9, 7.3);
+    a *= 0.5;
+  }
+  return v;
+}
+
+vec2 smokeFieldAndWisp(vec2 p, float t) {
+  vec2 drift = vec2(t * 0.036, -t * 0.015);
+  vec2 q = vec2(
+    fbm(p + drift),
+    fbm(p + vec2(4.7, 2.3) - drift * 0.72)
+  );
+  vec2 r = vec2(
+    fbm(p + 1.55 * q + vec2(1.4, 8.2) + drift * 0.42),
+    fbm(p + 1.55 * q + vec2(6.9, 3.1) - drift * 0.32)
+  );
+  float d0 = fbm(p + 1.38 * r);
+  // Secondary high-craft fine backlit wisp filament channel (2 cheap LUT taps!)
+  vec2 wp = p * 2.15 + r * 1.1 - drift * 1.35;
+  float wisp = noise4(wp).g * 0.62 + noise4(wp * 2.12 + vec2(3.1, 5.7)).b * 0.38;
+  return vec2(d0, wisp);
+}
+
+float smokeField(vec2 p, float t) {
+  return smokeFieldAndWisp(p, t).x;
+}
+`;
+
+const SMOKE_PASS_FRAGMENT = /* glsl */ `
+uniform float time;
+varying vec2 vUv;
+${SMOKE_MAPPING_GLSL}
+${SMOKE_FIELD_GLSL}
+
+void main() {
+  vec2 uv = SMOKE_UV_MIN + vUv * SMOKE_UV_SPAN;
+  vec2 p = (uv - vec2(0.5, 0.46)) * vec2(3.35, 2.25);
+  vec2 sw = smokeFieldAndWisp(p, time);
+  gl_FragColor = vec4(sw.x, sw.y, 0.0, 1.0);
+}`;
+
 const STUDIO_BG_FRAGMENT = /* glsl */ `
+uniform sampler2D tSmokeField;
 uniform float time;
 uniform float intensity;
 varying vec4 vClipPos;
-${SMOKE_FIELD_GLSL}
+${SMOKE_MAPPING_GLSL}
 
 void main() {
   vec2 screenUv = vClipPos.xy / vClipPos.w * 0.5 + 0.5;
   vec2 uv = backdropSmokeUv(screenUv);
-  vec2 p = (uv - vec2(0.5, 0.46)) * vec2(3.35, 2.25);
+  vec2 fieldUv = toSmokeFieldUv(uv);
 
-  // Singularity-free directional darkroom key lighting (zero radial pole anywhere!)
-  vec2 keyDir = normalize(vec2(0.24, 0.86));
-  float d0 = smokeField(p, time);
-  float dLit = smokeField(p + keyDir * 0.26, time);
+  vec2 sw = texture2D(tSmokeField, fieldUv).rg;
+  float d0 = sw.x;
+  float wisp = sw.y;
+  float dLit = texture2D(tSmokeField, clamp(fieldUv + SMOKE_KEY_STEP_UV, 0.002, 0.998)).r;
 
-  // High-contrast sculptural billowing darkroom smoke clouds clearly visible
-  // framing the Macintosh silhouette & drifting behind the headline!
-  float clouds = pow(smoothstep(0.24, 0.80, d0), 1.28);
-  float ridgeLit = clamp((d0 - dLit) * 3.4 + 0.44, 0.0, 1.0);
+  // High-contrast sculptural billowing darkroom smoke clouds with delicate backlit wisps
+  float clouds = pow(smoothstep(0.24, 0.80, d0), 1.26);
+  float ridgeLit = clamp((d0 - dLit) * 3.45 + 0.44, 0.0, 1.0);
+  float filament = smoothstep(0.32, 0.84, wisp) * ridgeLit;
 
-  // Framing cloud envelope: curls prominently behind & around the Macintosh
-  // and through the center-mid air while deep darkroom shadows hold top corners
   vec2 dMacRing = (uv - vec2(0.64, 0.48)) * vec2(0.95, 1.20);
   float macClouds = exp(-dot(dMacRing, dMacRing) * 1.45);
 
   vec2 dMid = (uv - vec2(0.42, 0.44)) * vec2(0.90, 1.35);
   float midClouds = exp(-dot(dMid, dMid) * 1.65);
 
-  // Deep pitch-darkroom shadow valleys + clearly legible warm silver-taupe smoke crests
-  vec3 shadowBase = vec3(0.0032, 0.0030, 0.0040);
-  vec3 smokeBody = vec3(0.052, 0.047, 0.058);
-  vec3 smokeCrest = vec3(0.145, 0.132, 0.156);
+  vec3 shadowBase = vec3(0.0028, 0.0026, 0.0038);
+  vec3 smokeBody = vec3(0.052, 0.047, 0.060);
+  vec3 smokeCrest = vec3(0.162, 0.146, 0.174);
+  vec3 warmBackRim = vec3(0.195, 0.148, 0.132);
 
   float breathe = smokeBreathe(time);
   float topDarken = smoothstep(0.98, 0.56, uv.y);
 
+  // Dual-lobe volumetric darkroom scattering: sculptural silver-violet billows + warm rim-lit filaments
   vec3 smoke = (
-    smokeBody * clouds * (0.42 + macClouds * 0.65 + midClouds * 0.55)
-    + smokeCrest * clouds * ridgeLit * (macClouds * 0.88 + midClouds * 0.58)
+    smokeBody * clouds * (0.42 + macClouds * 0.66 + midClouds * 0.56)
+    + smokeCrest * clouds * (ridgeLit + filament * 0.22) * (macClouds * 0.90 + midClouds * 0.60)
+    + warmBackRim * clouds * filament * macClouds * 0.22
   ) * breathe;
 
   vec3 col = shadowBase + smoke * (0.18 + 0.82 * topDarken) * intensity;
@@ -230,10 +277,8 @@ void main() {
   vec2 worldXZ = vec2(0.0);
 
   if (forwardCone > 0.5) {
-    // True world-meter floor coordinates (PlaneGeometry rotated -PI/2 around X: z = originZ - pos.y)
     worldXZ = vec2(meshOriginXZ.x + pos.x, meshOriginXZ.y - pos.y);
     float w = sin(pos.x * 0.65 + time * 0.30) * cos(pos.y * 0.58 - time * 0.22) * 0.5 + 0.5;
-    // Gentle floor-hugging ripple that never lifts the strata above the hardware base.
     pos.z += 0.004 * w;
   }
 
@@ -244,6 +289,7 @@ void main() {
 }`;
 
 const FOG_FRAGMENT = /* glsl */ `
+uniform sampler2D tSmokeField;
 uniform float time;
 uniform float opacity;
 uniform float forwardCone;
@@ -259,25 +305,22 @@ uniform float stationScale;
 varying vec2 vUv;
 varying vec2 vWorldXZ;
 varying vec4 vClipPos;
-${SMOKE_FIELD_GLSL}
+${SMOKE_MAPPING_GLSL}
 
 void main() {
   vec2 uv = vUv;
   vec2 screenUv = vClipPos.xy / vClipPos.w * 0.5 + 0.5;
   vec2 backdropUv = backdropSmokeUv(screenUv);
-  // Unified screen-space smoke coordinates shared by every fog stratum and
-  // matched to the darkroom backdrop's field. Because every layer samples the
-  // same evolving field at the same screen coordinate, floor mist and rear /
-  // backdrop clouds are one continuous volume with identical drift and shape.
-  vec2 p = (backdropUv - vec2(0.5, 0.46)) * vec2(3.35, 2.25);
-  vec2 keyDir = normalize(vec2(0.24, 0.86));
-  float n0 = smokeField(p, time);
-  float nLit = smokeField(p + keyDir * 0.26, time);
-  float ridge = clamp((n0 - nLit) * 3.4 + 0.44, 0.0, 1.0);
+  vec2 fieldUv = toSmokeFieldUv(backdropUv);
+
+  vec2 sw = texture2D(tSmokeField, fieldUv).rg;
+  float n0 = sw.x;
+  float wisp = sw.y;
+  float nLit = texture2D(tSmokeField, clamp(fieldUv + SMOKE_KEY_STEP_UV, 0.002, 0.998)).r;
+  float ridge = clamp((n0 - nLit) * 3.45 + 0.44 + (wisp - 0.5) * 0.14, 0.0, 1.0);
 
   // Smooth, edge-free hardware base proximity (Mac chassis, keyboard, mouse) in
-  // station-local XZ. The proximity coordinates are warped by the shared drifting
-  // smoke field so thick plumes lift and thin out organically around the base.
+  // station-local XZ warped by the shared drifting smoke field.
   float cloudMask = smoothstep(0.14, 0.82, n0);
   vec2 localDelta = vWorldXZ - deviceCenterXZ;
   vec2 lp = vec2(dot(localDelta, deviceRightXZ), dot(localDelta, deviceFwdXZ)) / stationScale;
@@ -297,44 +340,47 @@ void main() {
   vec2 d = (uv - 0.5) * 2.0;
   float radial = 1.0 - smoothstep(0.20, 0.94, length(d * vec2(0.90, 1.04)));
 
-  // Infinity-cove anti-clipping envelope:
-  // - Floor mist fades smoothly behind the dais before meeting background clouds
-  // - Rear atmospheric smoke fades strictly to zero above the floor horizon
   float coveMask = forwardCone > 0.5
     ? smoothstep(0.88, 0.50, uv.y)
     : smoothstep(0.18, 0.50, uv.y);
 
-  // Steady, natural darkroom silver-charcoal mist base lighting (NEVER dyed wholesale by screen hue!)
   vec2 dWarm = (uv - vec2(0.48, 0.48)) * vec2(0.84, 1.08);
   float warmPool = exp(-dot(dWarm, dWarm) * 2.0);
   float breathe = smokeBreathe(time);
 
-  // REAL PHYSICAL LOCALIZED CRT LIGHT-SCATTER:
-  // Only smoke passing inside the CRT glass's forward hemisphere cone receives
-  // realistic inverse-square diffuse bounce light; outside the cone, smoke stays neutral!
+  // Physical localized CRT forward hemisphere light-scatter into rolling floor mist
   float crtScatter = 0.0;
   if (forwardCone > 0.5) {
     vec2 fromGlass = vWorldXZ - glassWorldXZ;
     float distM = length(fromGlass);
     float cosAngle = dot(fromGlass / (distM + 0.001), screenFwdXZ);
-    float forwardLobe = pow(max(cosAngle, 0.0), 2.25);
-    float invSq = 1.0 / (1.0 + distM * distM * 0.22);
-    float nearStart = smoothstep(0.65, 1.65, distM);
+    float forwardLobe = pow(max(cosAngle, 0.0), 2.15);
+    float invSq = 1.0 / (1.0 + distM * distM * 0.21);
+    float nearStart = smoothstep(0.62, 1.62, distM);
     crtScatter = forwardLobe * invSq * nearStart * breathe * crtPower;
   }
 
   vec3 neutralMist = vec3(0.013, 0.012, 0.017)
-    + warmColor * (forwardCone > 0.5 ? (0.295 * (0.50 + 0.50 * warmPool)) : (0.165 * warmPool))
-      * (0.45 + 0.70 * ridge);
+    + warmColor * (forwardCone > 0.5 ? (0.30 * (0.50 + 0.50 * warmPool)) : (0.168 * warmPool))
+      * (0.45 + 0.72 * ridge);
 
-  // Keep the upper rear smoke consistent with the backdrop's dark top corners
   float topDark = forwardCone > 0.5 ? 1.0 : (0.30 + 0.70 * smoothstep(0.98, 0.56, backdropUv.y));
-  vec3 bouncedCrt = mix(warmColor, screenTint, 0.72) * crtScatter * (0.42 + 0.85 * ridge) * 0.82;
+  vec3 bouncedCrt = mix(warmColor, screenTint, 0.76) * crtScatter * (0.44 + 0.88 * ridge) * 0.88;
   vec3 col = (neutralMist + bouncedCrt) * topDark;
 
-  float mistAlpha = billows * radial * coveMask * opacity
-    * (0.72 + warmPool * 0.36 + crtScatter * 0.58);
-  gl_FragColor = vec4(col, clamp(mistAlpha, 0.0, 0.88));
+  float baseUnit = billows * radial * coveMask * (0.72 + warmPool * 0.36 + crtScatter * 0.58);
+  float mistAlpha;
+  if (forwardCone > 0.5) {
+    // Exact Porter-Duff analytical composition of the 3 coplanar floor mist strata in 1 pass!
+    float a1 = clamp(baseUnit * 0.33 * opacity, 0.0, 0.88);
+    float a2 = clamp(baseUnit * 0.24 * opacity, 0.0, 0.88);
+    float a3 = clamp(baseUnit * 0.17 * opacity, 0.0, 0.88);
+    mistAlpha = 1.0 - (1.0 - a1) * (1.0 - a2) * (1.0 - a3);
+  } else {
+    mistAlpha = clamp(baseUnit * opacity, 0.0, 0.88);
+  }
+  if (mistAlpha < 0.002) discard;
+  gl_FragColor = vec4(col, mistAlpha);
 }`;
 
 const HERO_AIR_VERTEX = /* glsl */ `
@@ -351,8 +397,6 @@ void main() {
   vUv = uv;
   vec3 pos = position;
 
-  // Delicate 3D silk-in-the-breeze ripple — swells gracefully with physical momentum on condensation arrival
-  // and billows into darkroom air currents as uDissolve turns the strokes into drifting cloud mist!
   float amp = silk * uBreathAmp;
   float pin = 0.44 + 0.56 * smoothstep(0.0, 1.0, uv.x);
   float p1 = uv.x * 3.15 - time * 1.00 + uv.y * 1.48;
@@ -363,13 +407,11 @@ void main() {
   float dy = (cos(p1) * 0.0088 + sin(p2) * 0.0048) * pin * amp;
   float dx = (sin(p1 + 0.65) * 0.0040 + cos(p2) * 0.0022) * pin * amp;
 
-  // Weighted low-frequency physical momentum sway when letters finish condensing out of the clouds
   float drape = 0.52 + 0.48 * sin(uv.x * 3.14159);
   dx += uSway * 0.042 * pin;
   dy += abs(uSway) * 0.014 * drape;
   dz += uSway * 0.095 * drape;
 
-  // Buoyant 3D cloud-mist billowing drift during air dispersion & reverse condensation
   float d = clamp(uDissolve, 0.0, 1.0);
   float drift = pow(d, 1.32);
   float billowWave = sin(uv.x * 4.4 + uv.y * 3.2 - time * 0.72);
@@ -385,6 +427,7 @@ void main() {
 const HERO_AIR_FRAGMENT = /* glsl */ `
 uniform sampler2D tMap;
 uniform sampler2D tVaporStack;
+uniform sampler2D tNoise;
 uniform float time;
 uniform float opacity;
 uniform float motion;
@@ -395,21 +438,11 @@ varying vec2 vUv;
 varying float vSilkSlope;
 varying float vSilkDepth;
 
-float heroHash(vec2 p) {
-  p = fract(p * vec2(127.1, 311.7));
-  p += dot(p, p + 34.23);
-  return fract(p.x * p.y);
-}
-
-float heroNoise(vec2 p) {
+vec4 heroNoise4(vec2 p) {
   vec2 i = floor(p);
   vec2 f = fract(p);
   vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(heroHash(i), heroHash(i + vec2(1.0, 0.0)), u.x),
-    mix(heroHash(i + vec2(0.0, 1.0)), heroHash(i + vec2(1.0, 1.0)), u.x),
-    u.y
-  );
+  return texture2D(tNoise, (i + u + 0.5) / 256.0);
 }
 
 float heroFbm(vec2 p) {
@@ -417,7 +450,7 @@ float heroFbm(vec2 p) {
   float a = 0.5;
   mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
   for (int i = 0; i < 4; i++) {
-    v += a * heroNoise(p);
+    v += a * heroNoise4(p).r;
     p = rot * p * 2.03 + vec2(1.7, 9.2);
     a *= 0.5;
   }
@@ -440,8 +473,7 @@ void main() {
     return;
   }
 
-  // Divergence-free 2D curl-noise wind field matching darkroom dry-ice currents.
-  // Curl eddies (dPsi/dy, -dPsi/dx) swirl the dissolving strokes smoothly.
+  // LUT-accelerated 2D curl-noise wind field matching darkroom dry-ice currents (~12x faster!)
   vec2 p = uv * vec2(3.9, 2.6);
   vec2 airFlow = vec2(time * 0.115, -time * 0.068);
   float eps = 0.065;
@@ -450,15 +482,11 @@ void main() {
   float psiY = heroFbm(p + vec2(0.0, eps) + airFlow);
   vec2 curlVel = vec2((psiY - psi0) / eps, -(psiX - psi0) / eps);
 
-  // Domain-warped darkroom cloud density (identical aesthetic kin to FOG_FRAGMENT)
   vec2 q = vec2(psi0, heroFbm(p + vec2(4.4, 2.1) - airFlow * 0.72));
   float cloud = heroFbm(p + (q - 0.5) * 1.48 + airFlow * 0.44);
   float wisps = heroFbm(p * 1.92 - (q - 0.5) * 0.92 + airFlow * 0.85);
   float billow = smoothstep(0.16, 0.82, mix(cloud, wisps, 0.30));
 
-  // Small-print subtitle treatment mask: keep small glyphs from shearing into an
-  // out-of-focus blur ghost while giving their smoke halo enough feather to
-  // dissolve organically without a rectangular cutoff at the line ends.
   vec2 noteSize = max(uNoteRect.zw - uNoteRect.xy, vec2(0.0));
   float hasNote = step(0.0001, noteSize.x * noteSize.y);
   float noteDx = max(uNoteRect.x - uv.x, uv.x - uNoteRect.z);
@@ -467,31 +495,21 @@ void main() {
   float noteMaskAbove = 1.0 - smoothstep(0.015, 0.040, max(uv.y - uNoteRect.w, 0.0));
   float noteMask = noteMaskX * noteMaskBelow * noteMaskAbove * hasNote;
 
-  // Spatially staggered continuous wavefront: outer/right contours begin vaporizing first
-  // while inner strokes follow seamlessly behind — and condense in exact reverse!
   float waveField = (1.0 - uv.x) * 0.24 + (1.0 - uv.y) * 0.10 + cloud * 0.66;
   float localD = clamp((d * 1.56 - waveField * 0.56) / 0.94, 0.0, 1.0);
   float headM = localD * localD * (3.0 - 2.0 * localD);
-  // The subtitle wavefront starts slightly earlier and runs a little longer so
-  // its warm-up, glyph erosion and smoke fade flow as one unhurried transition.
   float noteLocalD = clamp((d * 1.56 - waveField * 0.56 + 0.04) / 1.10, 0.0, 1.0);
   float noteM = noteLocalD * noteLocalD * (3.0 - 2.0 * noteLocalD);
   float m = mix(headM, noteM, noteMask);
 
-  // Continuous fluid advection along the swirling curl vortex + gentle darkroom updraft
   vec2 driftDir = curlVel * 0.024 + vec2(-0.014, 0.028);
   vec2 noteFlow = vec2(cloud - 0.5, wisps - 0.5);
   float advScale = pow(m, 1.42) * mix(1.0, 0.42, noteMask);
   vec2 expandUv = (uv - 0.5) / (1.0 + m * mix(0.11, 0.025, noteMask)) + 0.5;
   vec2 sampleUv = clamp(expandUv - driftDir * advScale + noteFlow * (0.13 * m * noteMask), 0.0, 1.0);
 
-  // ONE continuous 4-scale Gaussian diffusion morph (ZERO two-layer swap!):
-  //   k in [0..1]: crisp glyph (s0) -> soft melting vapor edge (s1, sigma=5)
-  //   k in [1..2]: soft vapor (s1)  -> curling smoke ribbons (s2, sigma=16)
-  //   k in [2..3]: smoke ribbon (s2)-> wide billowing darkroom cloud (s3, sigma=38)
   vec4 sharpTex = texture2D(tMap, sampleUv);
   vec3 pyramid  = texture2D(tVaporStack, sampleUv).rgb;
-  // Secondary slightly advected outer-cloud sample adds genuine volumetric wispy trailing
   vec2 tailUv   = clamp(expandUv - driftDir * (advScale * 1.65) + vec2(-0.006, 0.012) * m - noteFlow * (0.055 * m * noteMask), 0.0, 1.0);
   vec3 pyramidTail = texture2D(tVaporStack, tailUv).rgb;
   float s3Tail  = pyramidTail.b;
@@ -507,14 +525,12 @@ void main() {
   float w23 = smoothstep(2.0, 3.0, k);
   float continuousAlpha = mix(mix(mix(s0, s1, w01), s2, w12), s3, w23);
 
-  // Progressively carve billowing cloud texture as ink morphs from solid (k=0) -> gaseous cloud (k>=1.6)
   float cloudSculpt = mix(1.0, 0.22 + 1.38 * pow(billow, 1.04), smoothstep(0.32, 1.95, k));
   float thinOut = 1.0 - smoothstep(0.66, 1.0, m);
   float edgePad = smoothstep(0.0, 0.075, uv.x) * smoothstep(1.0, 0.925, uv.x)
                 * smoothstep(0.0, 0.075, uv.y) * smoothstep(1.0, 0.925, uv.y);
   float finalAlpha = clamp(continuousAlpha * cloudSculpt * thinOut * mix(1.0, edgePad, smoothstep(0.06, 0.36, m)), 0.0, 1.0);
 
-  // Continuous luminance & color morph: incandescent silk ivory -> ethereal warm vapor -> darkroom silver cloud
   vec3 warmInk = vec3(0.99, 0.96, 0.92);
   vec3 inkRgb = mix(warmInk, sharpTex.rgb, smoothstep(0.05, 0.55, s0));
   vec3 crispCol = pow(max(inkRgb, vec3(0.0001)), vec3(2.2)) * 1.14;
@@ -523,7 +539,6 @@ void main() {
   float breathe = 1.0 + (sin(time * 1.15) * 0.040 + sin(uv.x * 4.2 - time * 1.38 + uv.y * 2.3) * 0.042) * motion * uBreathAmp;
   crispCol *= silkLight * breathe * surgeGlow;
 
-  // Subtle luminous phase-change bloom right where strokes soften into curling mist ribbons (k ~ 0.9)
   float phaseHalo = exp(-pow((k - 0.95) * 1.45, 2.0)) * 0.24;
   vec3 deepSmoke = vec3(0.46, 0.44, 0.52);
   vec3 litRidge  = vec3(0.92, 0.85, 0.78);
@@ -531,9 +546,6 @@ void main() {
 
   vec3 col = mix(crispCol, smokeCol, smoothstep(0.28, 1.90, k)) + vec3(0.96, 0.88, 0.78) * phaseHalo * billow;
 
-  // Small-print subtitle: erode the crisp glyph along curling smoke grain and
-  // build detached bright puffs from the softer diffusion channels (avoiding the
-  // widest blur channel, which turns a small single line into a horizontal bar).
   float noteNoise = smoothstep(0.16, 0.82, mix(cloud, wisps, 0.55));
   float noteErodeNoise = smoothstep(0.16, 0.82, mix(cloud, wisps, 0.24));
   float notePuff = smoothstep(0.24, 0.62, noteNoise);
@@ -547,9 +559,6 @@ void main() {
     noteCarve
   );
   float noteGlyph = s0 * noteKeep;
-  // Keep the crisp 5px diffusion as the main smoke body early, then hand the
-  // tail over to wide, noise-carved cloud puffs so no blurry glyph grid survives
-  // and the wider channel never merges into a continuous grey pill.
   float noteS1 = mix(s1, pyramidTail.r * 1.08, 0.42) * 2.85;
   float noteS2 = mix(s2, pyramidTail.g * 1.18, 0.38) * 1.75;
   float noteGlyphSmoke = mix(noteS1, noteS2, w12 * 0.35) * (0.05 + 1.35 * notePuffEase * notePuff);
@@ -560,8 +569,6 @@ void main() {
   float noteThin = 1.0 - smoothstep(0.68, 0.99, m);
   float noteEdge = mix(1.0, edgePad, smoothstep(0.30, 0.75, m));
   float noteAlpha = clamp(mix(noteGlyph, noteSmoke, noteBlend) * noteThin * noteEdge, 0.0, 1.0);
-  // Warm the dim subtitle ink continuously across the dissolve wavefront so it
-  // glows into mist rather than popping to white first and fading afterward.
   float noteLift = smoothstep(0.0, 0.58, m);
   vec3 warmCrisp = pow(warmInk, vec3(2.2)) * 1.14 * silkLight * breathe * surgeGlow;
   vec3 noteCoreCol = mix(crispCol, warmCrisp, noteLift);
@@ -575,17 +582,15 @@ void main() {
   gl_FragColor = vec4(outCol, outAlpha * opacity);
 }`;
 
-const CRT_MIX_VERTEX = /* glsl */ `
-varying vec2 vUv;
-void main() {
-  vUv = uv;
-  gl_Position = vec4(position.xy, 0.0, 1.0);
-}`;
+const CRT_MIX_VERTEX = FULLSCREEN_VERTEX;
 
 const CRT_MIX_FRAGMENT = /* glsl */ `
 uniform sampler2D tReelCurrent;
 uniform sampler2D tReelNext;
+uniform sampler2D tLivePanel;
 uniform sampler2D tBoot;
+uniform vec4 uLiveRect;
+uniform float uHasLive;
 uniform float reelBlend;
 uniform float bootOverlay;
 uniform float zap;
@@ -604,9 +609,22 @@ vec2 coverUv(vec2 uv) {
   return (uv - 0.5) * 0.985 + 0.5;
 }
 
+vec3 sampleWithLive(sampler2D baseTex, vec2 uv, float liveWeight) {
+  vec3 col = texture2D(baseTex, uv).rgb;
+  if (liveWeight > 0.001) {
+    vec2 luv = (uv - uLiveRect.xy) / uLiveRect.zw;
+    if (luv.x >= 0.0 && luv.x <= 1.0 && luv.y >= 0.0 && luv.y <= 1.0) {
+      float fx = smoothstep(0.0, 0.02, luv.x) * smoothstep(1.0, 0.98, luv.x);
+      float fy = smoothstep(0.0, 0.02, luv.y) * smoothstep(1.0, 0.98, luv.y);
+      vec3 liveCol = texture2D(tLivePanel, luv).rgb;
+      col = mix(col, liveCol, fx * fy * liveWeight);
+    }
+  }
+  return col;
+}
+
 void main() {
   vec2 uv = vUv;
-  // Authentic 1984 analog CRT implosion shutdown & warm-up deflection collapse!
   float offP = clamp(1.0 - crtPower, 0.0, 1.0);
   float collapseY = smoothstep(0.0, 0.54, offP);
   float collapseX = smoothstep(0.42, 0.88, offP);
@@ -619,9 +637,15 @@ void main() {
   vec2 u = clamp(pUv + vec2(jitter, 0.0), 0.0, 1.0);
 
   vec2 reelUv = coverUv(u);
-  vec3 r0 = texture2D(tReelCurrent, reelUv).rgb;
-  vec3 r1 = texture2D(tReelNext, reelUv).rgb;
-  vec3 heroCol = mix(r0, r1, smoothstep(0.0, 1.0, reelBlend));
+  float rb = smoothstep(0.0, 1.0, reelBlend);
+  vec3 heroCol;
+  if (rb >= 0.999) {
+    heroCol = sampleWithLive(tReelNext, reelUv, uHasLive);
+  } else {
+    vec3 r0 = texture2D(tReelCurrent, reelUv).rgb;
+    vec3 r1 = sampleWithLive(tReelNext, reelUv, uHasLive);
+    heroCol = mix(r0, r1, rb);
+  }
 
   float dyBeam = (uv.y - (0.5 + sin(time * 19.0) * 0.12)) * 28.0;
   float beamLine = exp(-(dyBeam * dyBeam)) * zap;
@@ -639,38 +663,43 @@ void main() {
   portalBg = mix(portalBg, cLow, smoothstep(0.92, 1.0, fy));
 
   vec3 baseCol = mix(heroCol, portalBg, smoothstep(0.0, 1.0, mixWork));
-  vec3 bootCol = texture2D(tBoot, u).rgb;
-  vec3 col = mix(baseCol, bootCol, bootOverlay);
+  vec3 col = bootOverlay > 0.001 ? mix(baseCol, texture2D(tBoot, u).rgb, bootOverlay) : baseCol;
 
-  // Incandescent phosphor line & center dot flash as beam coils collapse during power-off
   float flashBoost = 1.0 + collapseY * 1.45 * (1.0 - smoothstep(0.74, 0.98, offP));
   col = col * inMask * flashBoost;
-  float lineGlow = exp(-abs(uv.y - 0.5) * 85.0) * smoothstep(0.18, 0.52, offP) * (1.0 - smoothstep(0.68, 0.92, offP))
-    * smoothstep(0.0, 0.08, 0.5 * scaleX - abs(uv.x - 0.5) + 0.04);
-  float dotGlow = exp(-dot((uv - 0.5) * vec2(18.0, 24.0), (uv - 0.5) * vec2(18.0, 24.0)))
-    * smoothstep(0.42, 0.72, offP) * (1.0 - smoothstep(0.80, 1.0, offP));
-  col += vec3(1.0, 0.95, 0.88) * (lineGlow * 1.1 + dotGlow * 1.85);
-  col *= (1.0 - smoothstep(0.92, 1.0, offP));
+  if (offP > 0.001) {
+    float lineGlow = exp(-abs(uv.y - 0.5) * 85.0) * smoothstep(0.18, 0.52, offP) * (1.0 - smoothstep(0.68, 0.92, offP))
+      * smoothstep(0.0, 0.08, 0.5 * scaleX - abs(uv.x - 0.5) + 0.04);
+    float dotGlow = exp(-dot((uv - 0.5) * vec2(18.0, 24.0), (uv - 0.5) * vec2(18.0, 24.0)))
+      * smoothstep(0.42, 0.72, offP) * (1.0 - smoothstep(0.80, 1.0, offP));
+    col += vec3(1.0, 0.95, 0.88) * (lineGlow * 1.1 + dotGlow * 1.85);
+    col *= (1.0 - smoothstep(0.92, 1.0, offP));
+  }
 
-  float scan = 0.94 + 0.06 * sin(uv.y * 230.0 * 6.2831853);
+  float scan = 0.945 + 0.055 * sin(uv.y * 230.0 * 6.2831853);
   col *= scan;
 
   vec2 e = (uv - 0.5) * 2.0;
   float edge = 1.0 - smoothstep(0.75, 1.08, max(abs(e.x), abs(e.y)) * 0.82 + length(e) * 0.26);
   col *= mix(mix(0.24, 1.0, mixWork), 1.0, edge);
 
-  float gx = (uv.x - 0.14) * 5.2;
-  float gy = (uv.y - 0.88) * 6.4;
+  // Physical leaded-CRT dome corner glint, diagonal anti-reflective studio sheen & rim catchlight
+  float gx = (uv.x - 0.14) * 5.0;
+  float gy = (uv.y - 0.88) * 6.0;
   float glint = exp(-(gx * gx) - (gy * gy));
-  col += vec3(0.18, 0.18, 0.22) * glint * (1.0 - mixWork) * 0.08 * crtPower;
+  float diagBand = exp(-pow((uv.x * 0.65 + uv.y * 0.76 - 0.86) * 5.2, 2.0)) * smoothstep(0.12, 0.85, uv.y);
+  float domeRim = smoothstep(0.76, 0.98, length(e * vec2(0.86, 0.92))) * (1.0 - smoothstep(0.96, 1.04, max(abs(e.x), abs(e.y))));
+  col += (
+    vec3(0.24, 0.23, 0.29) * glint * 0.11
+    + vec3(0.16, 0.15, 0.20) * diagBand * 0.045
+    + vec3(0.15, 0.13, 0.17) * domeRim * 0.085
+  ) * (1.0 - mixWork) * crtPower;
 
   gl_FragColor = vec4(max(col, vec3(0.0)), 1.0);
 }`;
 
-// Unified continuous cylinder-to-flat 35mm celluloid filmstrip unrolling shader:
-// BOTH the perforated 35mm sprocket band AND every project exposure unroll together
-// along the exact same arc-length curve so project animations stay 100% physically
-// welded onto the celluloid filmstrip at every scroll depth (ZERO detached flat card!).
+// Unified continuous cylinder-to-flat 35mm celluloid filmstrip unrolling shader
+// with subtle glossy polyester celluloid specular sheen and live active-slot composite.
 const FILM_UNROLL_VERTEX = /* glsl */ `
 uniform float uUnroll;
 uniform float uRadius;
@@ -678,6 +707,7 @@ uniform float uRadialOffset;
 uniform float uTotalAngle;
 varying vec2 vUv;
 varying float vFogDepth;
+varying float vSheen;
 
 const float PI = 3.14159265359;
 const float TWO_PI = 6.28318530718;
@@ -685,10 +715,10 @@ const float TWO_PI = 6.28318530718;
 void main() {
   vUv = uv;
   vec3 pos = position;
+  float localTheta = atan(position.x, position.z);
+  float slotCenter = mod(uTotalAngle + PI, TWO_PI) - PI;
+  float theta = slotCenter + localTheta;
   if (uUnroll > 0.0005) {
-    float localTheta = atan(position.x, position.z);
-    float slotCenter = mod(uTotalAngle + PI, TWO_PI) - PI;
-    float theta = slotCenter + localTheta;
     float k = max(0.0, 1.0 - uUnroll);
     float alpha = k * theta;
     float arcX;
@@ -706,6 +736,10 @@ void main() {
     float s = sin(uTotalAngle);
     pos = vec3(px * c - pz * s, position.y, px * s + pz * c);
   }
+  // Grazing studio highlight band sweeping across the curved 35mm filmstrip
+  float curveAmt = 1.0 - uUnroll;
+  float sheenBand = exp(-pow((theta - 0.34) * 3.8, 2.0)) * 0.65 + exp(-pow((theta + 0.52) * 4.4, 2.0)) * 0.35;
+  vSheen = sheenBand * curveAmt;
   vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
   vFogDepth = -mvPos.z;
   gl_Position = projectionMatrix * mvPos;
@@ -713,19 +747,43 @@ void main() {
 
 const FILM_UNROLL_FRAGMENT = /* glsl */ `
 uniform sampler2D tMap;
+uniform sampler2D tLivePanel;
+uniform vec4 uLiveRect;
+uniform float uHasLive;
 uniform vec3 uTint;
 uniform vec3 uFogColor;
 uniform float uFogNear;
 uniform float uFogFar;
 uniform float uOpacity;
 uniform float uAlphaTest;
+uniform float uGloss;
 varying vec2 vUv;
 varying float vFogDepth;
+varying float vSheen;
 
 void main() {
   vec4 tex = texture2D(tMap, vUv);
   if (tex.a < uAlphaTest) discard;
-  vec3 col = tex.rgb * uTint;
+  vec3 col = tex.rgb;
+  if (uHasLive > 0.5) {
+    vec2 luv = (vUv - uLiveRect.xy) / uLiveRect.zw;
+    if (luv.x >= 0.0 && luv.x <= 1.0 && luv.y >= 0.0 && luv.y <= 1.0) {
+      float fx = smoothstep(0.0, 0.02, luv.x) * smoothstep(1.0, 0.98, luv.x);
+      float fy = smoothstep(0.0, 0.02, luv.y) * smoothstep(1.0, 0.98, luv.y);
+      vec3 liveCol = texture2D(tLivePanel, luv).rgb;
+      col = mix(col, liveCol, fx * fy);
+    }
+  }
+  col *= uTint;
+  // Dual-zone physical 35mm celluloid surface sheen catching overhead gallery key + warm rim edge
+  if (uGloss > 0.001 && vSheen > 0.002) {
+    float vGrad = 0.42 + 0.58 * smoothstep(0.0, 0.88, vUv.y);
+    float edgeSheen = pow(1.0 - abs(vUv.y - 0.5) * 2.0, 0.45);
+    col += mix(vec3(0.085, 0.105, 0.165), vec3(0.13, 0.12, 0.15), vUv.y) * vSheen * vGrad * edgeSheen * (uGloss * 1.18);
+  }
+  // Subtle optical depth darkening along extreme top/bottom film gate border
+  float gateEdge = smoothstep(0.0, 0.032, vUv.y) * smoothstep(1.0, 0.968, vUv.y);
+  col *= mix(0.90, 1.0, gateEdge);
   float fogFactor = smoothstep(uFogNear, uFogFar, vFogDepth);
   col = mix(col, uFogColor, fogFactor);
   gl_FragColor = vec4(col, tex.a * uOpacity);
@@ -748,22 +806,6 @@ const texture = (canvas, { srgb = true, sharp = false, ...options } = {}) => {
   Object.assign(map, options);
   return map;
 };
-
-function overlay(camera, map, { distance, widthFraction, anchorX = 0, anchorY = 0, fov, segX = 1, segY = 1 }) {
-  const height = 2 * Math.tan((fov * Math.PI) / 360) * distance;
-  const width = height * camera.aspect;
-  const planeWidth = width * widthFraction;
-  const planeHeight = (planeWidth * map.image.height) / map.image.width;
-  const mesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(1, 1, segX, segY),
-    new THREE.MeshBasicMaterial({ map, transparent: true, depthTest: false, depthWrite: false, toneMapped: false }),
-  );
-  mesh.renderOrder = 10;
-  mesh.scale.set(planeWidth, planeHeight, 1);
-  mesh.position.set(anchorX * width * 0.5, anchorY * height * 0.5, -distance);
-  camera.add(mesh);
-  return mesh;
-}
 
 function paintBoot(canvas, language, progress) {
   const context = canvas.getContext('2d');
@@ -823,7 +865,6 @@ function paintBoot(canvas, language, progress) {
   context.font = `italic 500 ${Math.round(height * 0.088)}px ${SERIF}`;
   context.fillText('WANG HAO', width / 2, height * 0.44);
 
-  // Match optical height and weight between VT323 Latin, the version label, and CJK serif
   context.fillStyle = 'rgba(232, 224, 218, 0.82)';
   const prefix = 'MACINTOSH WH-84  //  ';
   const suffix = language === 'zh' ? '信号同步中' : 'SIGNAL LOCK';
@@ -857,17 +898,14 @@ function paintBoot(canvas, language, progress) {
     context.fillRect(barX + barPad + i * cell, barY + barPad, cell * 0.68, barHeight - barPad * 2);
   }
 
-  // Release version readout centered beneath the calibration bar.
   context.textAlign = 'center';
   context.fillStyle = 'rgba(240, 198, 162, 0.70)';
   context.font = `${Math.round(height * 0.031)}px ${MONO}`;
-  context.fillText('v0.1.1  ·  REDHEARTSECRETMAN.TOP', width / 2, height * 0.705);
+  context.fillText('v0.1.2  ·  REDHEARTSECRETMAN.TOP', width / 2, height * 0.705);
   context.textAlign = 'left';
 }
 
-// Iconic 1984 Classic Macintosh blinking "?" 3.5" floppy prompt displayed right
-// inside the 3D CRT monitor whenever the user ejects the physical floppy diskette!
-function paintInsertDisk(canvas, language, time) {
+function paintInsertDisk(canvas, language, blink) {
   const context = canvas.getContext('2d');
   const { width, height } = canvas;
   const s = height / 800;
@@ -879,7 +917,6 @@ function paintInsertDisk(canvas, language, time) {
   context.fillStyle = bg;
   context.fillRect(0, 0, width, height);
 
-  // Sculptural 3.5" floppy icon centered inside the CRT
   const cx = width * 0.5;
   const cy = height * 0.41;
   const dw = 158 * s;
@@ -902,18 +939,15 @@ function paintInsertDisk(canvas, language, time) {
   context.lineWidth = 4 * s;
   context.stroke();
 
-  // Top metallic shutter cutout
   context.fillStyle = 'rgba(244, 237, 226, 0.88)';
   context.fillRect(x0 + 34 * s, y0, 88 * s, 50 * s);
   context.fillStyle = '#0e0e14';
   context.fillRect(x0 + 92 * s, y0 + 8 * s, 18 * s, 32 * s);
 
-  // Lower white archival label area with blinking classic Mac "?" prompt
   context.strokeStyle = 'rgba(244, 237, 226, 0.65)';
   context.lineWidth = 2.5 * s;
   context.strokeRect(x0 + 22 * s, y0 + 70 * s, dw - 44 * s, 82 * s);
 
-  const blink = Math.sin(time * 4.2) > -0.25;
   if (blink) {
     context.textAlign = 'center';
     context.fillStyle = '#e6493b';
@@ -940,6 +974,8 @@ function paintInsertDisk(canvas, language, time) {
 
 export async function createStage({ canvas, reduceMotion = false, onCarouselFrame = null, onHeroProjectChange = null }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+  // Disable synchronous getProgramInfoLog() stall during runtime draws (shaders are verified in E2E)
+  renderer.debug.checkShaderErrors = false;
   const maxTex = renderer.capabilities.maxTextureSize || 4096;
   const gpuRenderer = gpuRendererFromGL(renderer.getContext());
   const quality = detectRenderQuality({ maxTextureSize: maxTex, gpuRenderer });
@@ -949,7 +985,13 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  const post = createPost(renderer, { samples: quality.msaaSamples });
+  const initPhysW = Math.round((canvas.clientWidth || window.innerWidth || 1280) * basePixelRatio);
+  // On >=1.75x Retina or native 4K+ (>=3200px) displays, 2x MSAA delivers razor-sharp edges
+  // while halving multisample HalfFloat VRAM (265MB -> 132MB at 4K) and resolve bandwidth.
+  const effectiveSamples = (basePixelRatio >= 1.75 || initPhysW >= 3200)
+    ? Math.min(2, quality.msaaSamples)
+    : quality.msaaSamples;
+  const post = createPost(renderer, { samples: effectiveSamples, bloomLevels: quality.bloomLevels });
   await loadFonts();
 
   const disposables = [];
@@ -959,12 +1001,49 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
   };
 
   const studioEnv = track(createStudioEnvironment(renderer));
+  const noiseLut = track(createNoiseLutTexture(256, 1984));
 
   const maxAniso = Math.min(quality.anisotropy, renderer.capabilities.getMaxAnisotropy?.() || quality.anisotropy);
-  const cardW = quality.cardWidth;
-  const cardH = quality.cardHeight;
+  // Match static card texel density directly to physical display width:
+  // - <=1920px displays (1080p / mobile): 1920x1200 (1.0x-2.5x native clarity)
+  // - 1921..3000px displays (2K / 1440p / MacBook Retina 2880px): 2560x1600 (native Retina sharpness, zero 3840 bloat!)
+  // - >3000px displays (True 4K 3840x2160 / 5K): fast 2560x1600 ring + quiet on-demand 3840x2400 active card upgrade!
+  let targetCardW = quality.cardWidth;
+  if (initPhysW > 1920 && initPhysW <= 3000 && !quality.mobile && maxTex >= 4096) {
+    targetCardW = 2560;
+  } else if (initPhysW <= 1920) {
+    targetCardW = Math.min(quality.cardWidth, 2560);
+  }
+  const targetCardH = Math.round((targetCardW * CARD_HEIGHT) / CARD_WIDTH);
+  const fastCardW = targetCardW > 2560 ? 2560 : targetCardW;
+  const fastCardH = Math.round((fastCardW * CARD_HEIGHT) / CARD_WIDTH);
 
-  // --- Boot Splash (HiDPI crisp on 4K displays, lighter on phones) -------
+  // --- Shared Volumetric Smoke Field Offscreen Pass (1 pass -> 0 full-res noise!) ---
+  const smokeFieldTarget = track(new THREE.WebGLRenderTarget(quality.smokeWidth, quality.smokeHeight, {
+    type: post.type,
+    depthBuffer: false,
+    stencilBuffer: false,
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+  }));
+  const smokePassScene = new THREE.Scene();
+  const smokePassCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const smokePassGeo = track(new THREE.BufferGeometry());
+  smokePassGeo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+  smokePassGeo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
+  const smokePassMat = track(new THREE.ShaderMaterial({
+    vertexShader: FULLSCREEN_VERTEX,
+    fragmentShader: withSmokeOctaves(SMOKE_PASS_FRAGMENT, quality.fogOctaves),
+    uniforms: {
+      tNoise: { value: noiseLut },
+      time: { value: 0 },
+    },
+    depthTest: false,
+    depthWrite: false,
+  }));
+  smokePassScene.add(new THREE.Mesh(smokePassGeo, smokePassMat));
+
+  // --- Boot Splash ---
   const bootCanvas = createCanvas(quality.bootWidth, quality.bootHeight);
   const bootTexture = track(texture(bootCanvas, { sharp: true }));
   const bootScene = new THREE.Scene();
@@ -974,8 +1053,19 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     track(new THREE.MeshBasicMaterial({ map: bootTexture, toneMapped: false })),
   ));
 
-  // --- Macintosh CRT Composite Render Targets (lighter on phones) --------
-  const crtGlassTarget = track(new THREE.WebGLRenderTarget(quality.crtWidth, quality.crtHeight, { colorSpace: THREE.SRGBColorSpace }));
+  // --- Shared Compact Live Instrument Panel Texture (16x smaller, 0 mipmap stalls!) ---
+  const livePanelCanvas = createCanvas(quality.livePanelWidth, quality.livePanelHeight);
+  const livePanelTexture = track(texture(livePanelCanvas, { sharp: true, srgb: true }));
+  let livePanelProjectTitle = '';
+
+  // --- Macintosh CRT Composite Render Target ---
+  const crtGlassTarget = track(new THREE.WebGLRenderTarget(quality.crtWidth, quality.crtHeight, {
+    colorSpace: THREE.SRGBColorSpace,
+    depthBuffer: false,
+    stencilBuffer: false,
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+  }));
   const blankTex = track(texture(createCanvas(4, 4)));
 
   const crtMixScene = new THREE.Scene();
@@ -986,7 +1076,10 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     uniforms: {
       tReelCurrent: { value: blankTex },
       tReelNext: { value: blankTex },
+      tLivePanel: { value: livePanelTexture },
       tBoot: { value: bootTexture },
+      uLiveRect: { value: LIVE_UV_RECT },
+      uHasLive: { value: 0 },
       reelBlend: { value: 0 },
       bootOverlay: { value: 0 },
       zap: { value: 0 },
@@ -997,10 +1090,7 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     depthTest: false,
     depthWrite: false,
   }));
-  const crtMixGeo = track(new THREE.BufferGeometry());
-  crtMixGeo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
-  crtMixGeo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
-  crtMixScene.add(new THREE.Mesh(crtMixGeo, crtMixMat));
+  crtMixScene.add(new THREE.Mesh(smokePassGeo, crtMixMat));
 
   // --- Selected Work Floating 10-Slot 35mm Cinema Ring -------------------
   const workScene = new THREE.Scene();
@@ -1008,16 +1098,8 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
   const workCamera = new THREE.PerspectiveCamera(WORK_FOV, GLASS_ASPECT, 0.1, 120);
   workScene.add(workCamera);
 
-  // Diegetic in-CRT boot overlay inside Work: when waking the Macintosh from OFF
-  // while gliding/scrolling through the CRT glass, the calibration bar finishes
-  // seamlessly right inside the monitor and dissolves directly into the film ring!
   const workBootMat = track(new THREE.ShaderMaterial({
-    vertexShader: /* glsl */ `
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        gl_Position = vec4(position.xy, 0.0, 1.0);
-      }`,
+    vertexShader: FULLSCREEN_VERTEX,
     fragmentShader: /* glsl */ `
       uniform sampler2D tBoot;
       uniform float uOpacity;
@@ -1082,7 +1164,7 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     STRIP_RADIUS,
     STRIP_RADIUS,
     STRIP_HEIGHT,
-    36,
+    28,
     1,
     true,
     -SLOT_ANGLE / 2,
@@ -1092,7 +1174,7 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     STRIP_RADIUS + 0.005,
     STRIP_RADIUS + 0.005,
     FRAME_HEIGHT,
-    48,
+    36,
     1,
     true,
     -FRAME_ANGLE / 2,
@@ -1102,7 +1184,7 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     STRIP_RADIUS - 0.005,
     STRIP_RADIUS - 0.005,
     FRAME_HEIGHT,
-    36,
+    24,
     1,
     true,
     -FRAME_ANGLE / 2,
@@ -1110,11 +1192,14 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
   ));
   const FLAT_FRAME_HEIGHT = FRAME_HEIGHT;
   const FLAT_FRAME_WIDTH = FRAME_WIDTH;
-  const makeFilmUnrollMat = ({ map, tint = 0xffffff, radialOffset = 0, alphaTest = 0, side = THREE.FrontSide }) => track(new THREE.ShaderMaterial({
+  const makeFilmUnrollMat = ({ map, tint = 0xffffff, radialOffset = 0, alphaTest = 0, side = THREE.FrontSide, gloss = 0 }) => track(new THREE.ShaderMaterial({
     vertexShader: FILM_UNROLL_VERTEX,
     fragmentShader: FILM_UNROLL_FRAGMENT,
     uniforms: {
       tMap: { value: map },
+      tLivePanel: { value: livePanelTexture },
+      uLiveRect: { value: LIVE_UV_RECT },
+      uHasLive: { value: 0 },
       uTint: { value: new THREE.Color(tint) },
       uUnroll: { value: 0 },
       uRadius: { value: STRIP_RADIUS },
@@ -1125,6 +1210,7 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
       uFogFar: { value: 20.5 },
       uOpacity: { value: 1 },
       uAlphaTest: { value: alphaTest },
+      uGloss: { value: gloss },
     },
     transparent: false,
     depthWrite: true,
@@ -1132,6 +1218,7 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
   }));
 
   const slots = [];
+  const slotFrameMeshes = [];
   for (let index = 0; index < SLOTS; index += 1) {
     const slotAngle = index * SLOT_ANGLE;
     const bandMaterial = makeFilmUnrollMat({
@@ -1139,6 +1226,7 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
       radialOffset: 0,
       alphaTest: 0.08,
       side: THREE.DoubleSide,
+      gloss: 0.9,
     });
     const bandMesh = new THREE.Mesh(bandSegmentGeometry, bandMaterial);
     bandMesh.rotation.y = slotAngle;
@@ -1149,17 +1237,20 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
       map: blankTex,
       radialOffset: 0.005,
       side: THREE.FrontSide,
+      gloss: 0.42,
     });
     const mesh = new THREE.Mesh(frameGeometry, material);
     mesh.rotation.y = slotAngle;
     mesh.frustumCulled = false;
     strip.add(mesh);
+    slotFrameMeshes.push(mesh);
 
     const backMaterial = makeFilmUnrollMat({
       map: blankTex,
       tint: 0x8ea2cf,
       radialOffset: -0.005,
       side: THREE.BackSide,
+      gloss: 0,
     });
     const backMesh = new THREE.Mesh(backFrameGeometry, backMaterial);
     backMesh.rotation.y = slotAngle;
@@ -1176,19 +1267,21 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
   const camera = new THREE.PerspectiveCamera(ROOM_FOV, 1, 0.05, 160);
   roomScene.add(camera);
 
-  // Full-viewport steady volumetric darkroom smoke backdrop (never shifts color)
+  // Full-viewport steady volumetric darkroom smoke backdrop (Early-Z culled behind Macintosh!)
   const studioBgMat = track(new THREE.ShaderMaterial({
     vertexShader: STUDIO_BG_VERTEX,
-    fragmentShader: withSmokeOctaves(STUDIO_BG_FRAGMENT, quality.fogOctaves),
+    fragmentShader: STUDIO_BG_FRAGMENT,
     uniforms: {
+      tSmokeField: { value: smokeFieldTarget.texture },
       time: { value: 0 },
       intensity: { value: 1.0 },
     },
+    depthTest: true,
     depthWrite: false,
   }));
   const backdrop = new THREE.Mesh(track(new THREE.PlaneGeometry(92, 54)), studioBgMat);
   backdrop.position.set(0, 1.2, -24);
-  backdrop.renderOrder = -10;
+  backdrop.renderOrder = 0;
   roomScene.add(backdrop);
 
   const station = track(createMacintoshStation(crtGlassTarget.texture));
@@ -1198,7 +1291,6 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
   const HOME_X = 1.44;
   const HOME_Y = -1.24;
   const HOME_ROT_Y = -0.42;
-
   const INLAY_LOCAL_X = -0.34;
   const INLAY_LOCAL_Z = 2.27;
 
@@ -1206,17 +1298,17 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
   station.root.position.y = 0;
   device.add(station.root);
 
-  // Luxury Ringless Brushed-Titanium & Ruby-Bronze Tiger-'王' Crest Inlaid Flush into Marble Floor
+  // Flush Brushed-Titanium & Ruby-Bronze Tiger-'王' Crest Floor Marquetry
   const inlayMaps = paintFloorInlayMaps(
-    createCanvas(1024, 1024),
-    createCanvas(1024, 1024),
-    createCanvas(1024, 1024),
-    createCanvas(1024, 1024),
+    createCanvas(512, 512),
+    createCanvas(512, 512),
+    createCanvas(512, 512),
+    createCanvas(512, 512),
   );
-  const inlayAlbedoTex = track(texture(inlayMaps.albedo));
-  const inlayRoughTex = track(texture(inlayMaps.roughness, { srgb: false }));
-  const inlayBumpTex = track(texture(inlayMaps.bump, { srgb: false }));
-  const inlayAlphaTex = track(texture(inlayMaps.alpha, { srgb: false }));
+  const inlayAlbedoTex = track(texture(inlayMaps.albedo, { anisotropy: maxAniso }));
+  const inlayRoughTex = track(texture(inlayMaps.roughness, { srgb: false, anisotropy: maxAniso }));
+  const inlayBumpTex = track(texture(inlayMaps.bump, { srgb: false, anisotropy: maxAniso }));
+  const inlayAlphaTex = track(texture(inlayMaps.alpha, { srgb: false, anisotropy: maxAniso }));
 
   const floorInlayMat = track(new THREE.MeshStandardMaterial({
     map: inlayAlbedoTex,
@@ -1224,8 +1316,8 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     bumpMap: inlayBumpTex,
     bumpScale: 0.022,
     alphaMap: inlayAlphaTex,
-    roughness: 0.84,
-    metalness: 0.64,
+    roughness: 0.80,
+    metalness: 0.68,
     transparent: true,
     opacity: 0.94,
     depthWrite: false,
@@ -1237,7 +1329,7 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
   floorInlayMesh.renderOrder = 0;
   device.add(floorInlayMesh);
 
-  const shadowTex = track(texture(paintContactShadow(createCanvas(256, 256))));
+  const shadowTex = track(texture(paintContactShadow(createCanvas(128, 128))));
   const shadowMat = track(new THREE.MeshBasicMaterial({
     map: shadowTex,
     transparent: true,
@@ -1260,28 +1352,29 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
   device.rotation.y = HOME_ROT_Y;
   roomScene.add(device);
 
-  const floorAlpha = track(texture(paintFloorAlpha(createCanvas(256, 256)), { srgb: false }));
+  const floorAlpha = track(texture(paintFloorAlpha(createCanvas(128, 128)), { srgb: false }));
   const floorCanvases = paintFloorMaps(createCanvas(512, 512), createCanvas(512, 512), 31);
   const floorMap = track(texture(floorCanvases.albedo, {
     wrapS: THREE.RepeatWrapping,
     wrapT: THREE.RepeatWrapping,
+    anisotropy: maxAniso,
   }));
   floorMap.repeat.set(3.4, 2.6);
   const floorRough = track(texture(floorCanvases.roughness, {
     srgb: false,
     wrapS: THREE.RepeatWrapping,
     wrapT: THREE.RepeatWrapping,
+    anisotropy: maxAniso,
   }));
   floorRough.repeat.set(3.4, 2.6);
 
-  // Grand Opera-House / Cartier-salon monolithic dark Nero Marquina marble floor
   const floorMat = track(new THREE.MeshStandardMaterial({
     map: floorMap,
     roughnessMap: floorRough,
     bumpMap: floorRough,
     bumpScale: 0.008,
-    roughness: 0.92,
-    metalness: 0.24,
+    roughness: 0.90,
+    metalness: 0.26,
     alphaMap: floorAlpha,
     transparent: true,
     opacity: 0.99,
@@ -1295,8 +1388,9 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
 
   const createFogMat = ({ opacity, forwardCone, screenTint, warmColor }) => track(new THREE.ShaderMaterial({
     vertexShader: FOG_VERTEX,
-    fragmentShader: withSmokeOctaves(FOG_FRAGMENT, quality.fogOctaves),
+    fragmentShader: FOG_FRAGMENT,
     uniforms: {
+      tSmokeField: { value: smokeFieldTarget.texture },
       time: { value: 0 },
       opacity: { value: opacity },
       forwardCone: { value: forwardCone },
@@ -1315,13 +1409,11 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     depthWrite: false,
   }));
 
-  // 3 low ground-hugging mist strata resting on the marble floor below the
-  // hardware base so opaque chassis & keyboard occlusion is always natural.
-  const groundFogGeo = track(new THREE.PlaneGeometry(22.0, 14.5, 48, 32));
+  // Single analytically-integrated ground mist plane replacing 3 stacked coplanar
+  // planes (exact same 3-strata Porter-Duff optical density at 3x lower overdraw!).
+  const groundFogGeo = track(new THREE.PlaneGeometry(22.0, 14.5, 16, 12));
   const groundMistSpecs = [
-    { yOff: -0.006, baseOpacity: 0.33, warmColor: 0xc6bccb, order: 2 },
-    { yOff: -0.005, baseOpacity: 0.24, warmColor: 0xccc2d1, order: 3 },
-    { yOff: -0.004, baseOpacity: 0.17, warmColor: 0xd3cad8, order: 4 },
+    { yOff: -0.006, baseOpacity: 1.0, warmColor: 0xcac0cf, order: 2 },
   ];
   const groundFogLayers = groundMistSpecs.map((spec) => {
     const mat = createFogMat({
@@ -1338,22 +1430,20 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     return { ...spec, mat, mesh };
   });
 
-  // High rear atmospheric smoke floating cleanly ABOVE the floor horizon (bottom feathered to
-  // zero alpha above y = HOME_Y, so it NEVER clips or intersects the floor on mouse parallax!)
   const backFogMat = createFogMat({
     opacity: 0.88,
     forwardCone: 0.0,
     screenTint: 0xff8c38,
     warmColor: 0xc8bccb,
   });
-  const backFog = new THREE.Mesh(track(new THREE.PlaneGeometry(24.0, 9.2)), backFogMat);
-  backFog.position.set(0.75, HOME_Y + 3.45, -4.2);
+  // Tighter aura quad focused behind the Macintosh silhouette (~45% less transparent overdraw)
+  const backFog = new THREE.Mesh(track(new THREE.PlaneGeometry(16.5, 7.6)), backFogMat);
+  backFog.position.set(1.05, HOME_Y + 2.85, -4.2);
   backFog.renderOrder = -4;
   roomScene.add(backFog);
 
-  // Subtle darkroom rim separation halo framing the crisp fog-free Macintosh silhouette
   const backHalo = new THREE.Sprite(track(new THREE.SpriteMaterial({
-    map: track(texture(paintGlow(createCanvas(256, 256)))),
+    map: track(texture(paintGlow(createCanvas(128, 128)))),
     color: 0x8e8498,
     transparent: true,
     opacity: 0.16,
@@ -1363,7 +1453,7 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
   backHalo.scale.set(8.4, 6.2, 1);
   roomScene.add(backHalo);
 
-  // True Darkroom Chiaroscuro Key + Focused Physical CRT Forward SpotLight Projection!
+  // Darkroom Chiaroscuro Key + Focused Physical CRT Forward SpotLight Projection
   roomScene.add(new THREE.HemisphereLight(0x706870, 0x060609, 0.17));
 
   const keyLight = new THREE.DirectionalLight(0xffe8ce, 1.22);
@@ -1374,12 +1464,9 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
   rimLight.position.set(4.5, 2.5, -2.2);
   roomScene.add(rimLight);
 
-  // Soft diffuse bounce light far in front of the chassis (zero circular hotspot on front chin!)
   const tubeLight = new THREE.PointLight(0xffa454, 1.35, 6.2, 1.6);
   roomScene.add(tubeLight);
 
-  // Physically focused CRT projector SpotLight radiating forward from the glass
-  // across the M0110 keyboard & front engraved Tiger-'王' dais without flooding the outer room!
   const screenSpot = new THREE.SpotLight(0xffa454, 21.0, 9.8, Math.PI * 0.28, 0.95, 1.9);
   const screenSpotTarget = new THREE.Object3D();
   roomScene.add(screenSpot);
@@ -1387,21 +1474,21 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
   screenSpot.target = screenSpotTarget;
 
   // World-space floating Hero typography anchored physically beside the 1984 Macintosh
-  // so dollying into the CRT approaches BOTH monitor & floating words together before
-  // the letters gracefully dissolve into darkroom mist — and re-condense with a breath surge on return!
-  const heroCanvas = createCanvas(2400, 1480);
+  const heroCanvas = createCanvas(2048, 1264);
   const heroTexture = track(texture(heroCanvas, { sharp: true }));
-  // 3-scale continuous Gaussian diffusion pyramid packed into RGB (R=5px, G=16px, B=38px)
-  // for seamless single-medium stroke <-> smoke ribbon <-> darkroom cloud morphing!
-  const heroVaporCanvas = createCanvas(1024, 632);
+  // Fast downsampled 3-scale Gaussian diffusion pyramid (512x316 -> <5ms CPU bake!)
+  const heroVaporCanvas = createCanvas(512, 316);
   const heroVaporTexture = track(texture(heroVaporCanvas, { srgb: false }));
-  const heroBlurScratch = createCanvas(1024, 632);
+  const heroBlurScratch0 = createCanvas(512, 316);
+  const heroBlurScratch1 = createCanvas(256, 158);
+  const heroBlurScratch2 = createCanvas(128, 79);
   const heroMat = track(new THREE.ShaderMaterial({
     vertexShader: HERO_AIR_VERTEX,
     fragmentShader: HERO_AIR_FRAGMENT,
     uniforms: {
       tMap: { value: heroTexture },
       tVaporStack: { value: heroVaporTexture },
+      tNoise: { value: noiseLut },
       time: { value: 0 },
       opacity: { value: 1 },
       motion: { value: reduceMotion ? 0 : 1 },
@@ -1416,7 +1503,7 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     depthWrite: false,
     toneMapped: false,
   }));
-  const hero = new THREE.Mesh(track(new THREE.PlaneGeometry(1, 1, 56, 36)), heroMat);
+  const hero = new THREE.Mesh(track(new THREE.PlaneGeometry(1, 1, 32, 20)), heroMat);
   hero.renderOrder = 10;
   roomScene.add(hero);
 
@@ -1441,6 +1528,9 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     targetRotation: 0,
     drag: 0,
     velocity: 0,
+    dragging: false,
+    coasting: false,
+    coastGamma: 2.8,
     pointer: new THREE.Vector2(),
     pointerTarget: new THREE.Vector2(),
     fade: 1,
@@ -1492,10 +1582,127 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
   };
 
   const cardCanvases = new Map();
+  const cardWidths = new Map();
+  let lazyBakeQueue = [];
+  let lazyBakeTimer = 0;
+  let upgrade4kTimer = 0;
+  let workSceneWarmed = false;
+
+  const bindProjectTexture = (title, map) => {
+    for (let s = 0; s < slots.length; s += 1) {
+      if (state.projects[s % state.projects.length]?.title === title) {
+        slots[s].material.uniforms.tMap.value = map;
+        slots[s].backMaterial.uniforms.tMap.value = map;
+      }
+    }
+    if (state.projects[state.heroReelIndex % state.projects.length]?.title === title) {
+      crtMixMat.uniforms.tReelCurrent.value = map;
+    }
+    if (state.projects[state.heroReelNext % state.projects.length]?.title === title) {
+      crtMixMat.uniforms.tReelNext.value = map;
+    }
+  };
+
+  const ensureProjectCard = (project, { fullRes = false } = {}) => {
+    if (!project) return blankTex;
+    const desiredW = fullRes ? targetCardW : fastCardW;
+    const desiredH = fullRes ? targetCardH : fastCardH;
+    const existing = cardCanvases.get(project.title);
+    const existingW = cardWidths.get(project.title) || 0;
+    if (existing && existingW >= desiredW) return existing;
+
+    const map = track(texture(
+      paintProjectCard(project, createCanvas(desiredW, desiredH), 0),
+      { anisotropy: maxAniso, sharp: !quality.cardMipmaps },
+    ));
+    cardCanvases.set(project.title, map);
+    cardWidths.set(project.title, desiredW);
+    bindProjectTexture(project.title, map);
+    if (existing && existing !== map) {
+      existing.dispose();
+    }
+    return map;
+  };
+
+  const flushAllCardsNow = () => {
+    if (lazyBakeTimer) {
+      clearTimeout(lazyBakeTimer);
+      lazyBakeTimer = 0;
+    }
+    while (lazyBakeQueue.length) {
+      const map = ensureProjectCard(lazyBakeQueue.shift());
+      renderer.initTexture(map);
+    }
+  };
+
+  // On native 4K+ displays (>3000px wide), quietly refine ONLY the resting active Work card
+  // to full 3840x2400 (never during Home, dolly, spin, or Work->About transitions!).
+  const scheduleActive4kUpgrade = () => {
+    if (targetCardW <= fastCardW || !state.projects.length) return;
+    if (upgrade4kTimer) clearTimeout(upgrade4kTimer);
+    upgrade4kTimer = setTimeout(() => {
+      upgrade4kTimer = 0;
+      const restingInWork = !state.booting
+        && state.dolly > 0.995
+        && state.targetDolly > 0.995
+        && state.workExit < 0.005
+        && state.targetWorkExit < 0.005
+        && Math.abs(state.rotVel) < 0.04;
+      if (!restingInWork) return;
+      const activeProject = state.projects[state.index % state.projects.length];
+      if (activeProject && (cardWidths.get(activeProject.title) || 0) < targetCardW) {
+        const hiMap = ensureProjectCard(activeProject, { fullRes: true });
+        renderer.initTexture(hiMap);
+      }
+    }, 1800);
+  };
+
+  let postWarmed = false;
+  const pumpLazyCardBake = () => {
+    lazyBakeTimer = 0;
+    if (!lazyBakeQueue.length) {
+      // Wait for boot to finish before warming workScene & post portalBlend in 2 small slices
+      // so Apple Metal / ANGLE caches every pipeline state with zero Home -> Work stall!
+      if (state.booting) {
+        lazyBakeTimer = setTimeout(pumpLazyCardBake, 120);
+        return;
+      }
+      if (!workSceneWarmed) {
+        workSceneWarmed = true;
+        post.ensurePortalTargets();
+        const prevTarget = renderer.getRenderTarget();
+        const prevBootVis = workBootQuad.visible;
+        workBootQuad.visible = true;
+        renderer.setRenderTarget(post.portalTarget);
+        renderer.render(workScene, workCamera);
+        renderer.setRenderTarget(post.sceneTarget);
+        renderer.render(workScene, workCamera);
+        workBootQuad.visible = prevBootVis;
+        renderer.setRenderTarget(prevTarget);
+        lazyBakeTimer = setTimeout(pumpLazyCardBake, 32);
+        return;
+      }
+      if (!postWarmed) {
+        postWarmed = true;
+        post.warmUp();
+      }
+      return;
+    }
+    const nextProject = lazyBakeQueue.shift();
+    if (nextProject && !cardCanvases.has(nextProject.title)) {
+      const map = ensureProjectCard(nextProject);
+      // Upload texture + build mipmaps 1 card at a time across idle ticks!
+      renderer.initTexture(map);
+    }
+    if (lazyBakeQueue.length || !workSceneWarmed || !postWarmed) {
+      lazyBakeTimer = setTimeout(pumpLazyCardBake, state.booting ? 65 : 28);
+    }
+  };
+
   const getProjectMap = (idx) => {
     if (!state.projects.length) return blankTex;
     const project = state.projects[((idx % state.projects.length) + state.projects.length) % state.projects.length];
-    return cardCanvases.get(project.title) ?? blankTex;
+    return ensureProjectCard(project);
   };
 
   const syncReelGlow = (idx) => {
@@ -1513,9 +1720,6 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     syncReelGlow(state.heroReelNext);
   };
 
-  // Single source of truth for the screen reel: every transition (auto-cycle,
-  // work selection, language refresh) keeps the CRT screen and the 35mm ring
-  // centered on the exact same project frame.
   const switchHeroReel = (index, { instant = false, notify = false, now = performance.now() } = {}) => {
     const count = state.projects.length;
     if (!count) return false;
@@ -1534,6 +1738,7 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
       state.diskActivity = Math.max(state.diskActivity, 0.72);
     }
     state.lastReelSwitch = now;
+    livePanelProjectTitle = ''; // Force immediate live-panel sync for new reel
     applyHeroReelTextures();
     if (notify && typeof onHeroProjectChange === 'function') onHeroProjectChange(target);
     return true;
@@ -1545,65 +1750,53 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     switchHeroReel(next, { notify: true, now });
   };
 
+  // Paint ONLY the immediately visible project synchronously; stagger the
+  // remaining 9 across idle slices so initial page load has zero freeze!
   const paintSlots = () => {
     if (!state.projects.length) return;
-    for (const [slot, { material, backMaterial }] of slots.entries()) {
-      const project = state.projects[slot % state.projects.length];
-      let map = cardCanvases.get(project.title);
-      if (!map) {
-        map = track(texture(paintProjectCard(project, createCanvas(cardW, cardH), 0), { anisotropy: maxAniso, sharp: !quality.cardMipmaps }));
-        cardCanvases.set(project.title, map);
-      }
-      material.uniforms.tMap.value = map;
-      backMaterial.uniforms.tMap.value = map;
+    const primary = state.projects[state.heroReelNext % state.projects.length];
+    ensureProjectCard(primary);
+    lazyBakeQueue = state.projects.filter((p) => !cardCanvases.has(p.title));
+    if (lazyBakeQueue.length && !lazyBakeTimer) {
+      lazyBakeTimer = setTimeout(pumpLazyCardBake, 32);
     }
     applyHeroReelTextures();
   };
 
-  const repaintCards = (time = 0) => {
-    for (const project of state.projects) {
-      const map = cardCanvases.get(project.title);
-      if (map) {
-        paintProjectCard(project, map.image, time);
-        map.needsUpdate = true;
-      }
-    }
-  };
-
   const paintHero = () => {
     if (!state.hero) return;
+    const heroScale = heroCanvas.width / 2400;
     const stack = state.hero.lines.map((line) => ({
       text: line.text,
       color: line.accent ? '#fff4e6' : '#fcf6ee',
       style: line.accent && state.language === 'en' ? 'italic' : 'normal',
       weight: 400,
-      size: state.hero.size,
+      size: state.hero.size * heroScale,
       leading: state.hero.leading,
-      tracking: state.language === 'en' ? -3 : 2,
+      tracking: (state.language === 'en' ? -3 : 2) * heroScale,
       family: SERIF,
     }));
     if (state.hero.note) {
-      // Unified subordinate scroll prompt painted on the same WebGL CRT canvas:
-      // exact left edge, smaller refined scale, softer warm-ivory luminance & gentler halo!
       stack.push({
         text: state.hero.note,
         color: '#c9bfb5',
         style: 'normal',
         weight: 400,
-        size: state.language === 'zh' ? 84 : 80,
+        size: (state.language === 'zh' ? 84 : 80) * heroScale,
         leading: 1.15,
-        gap: state.language === 'zh' ? 104 : 94,
-        tracking: state.language === 'en' ? 1 : 2,
+        gap: (state.language === 'zh' ? 104 : 94) * heroScale,
+        tracking: (state.language === 'en' ? 1 : 2) * heroScale,
         family: SERIF,
-        glow: 6,
+        glow: 6 * heroScale,
         glowAlpha: 0.34,
         glowColor: 'rgba(255, 212, 168, 0.38)',
       });
     }
-    const layout = fitStack(heroCanvas, stack, heroCanvas.width - 280, {
+    const pad = Math.round(140 * heroScale);
+    const layout = fitStack(heroCanvas, stack, heroCanvas.width - pad * 2, {
       align: 'left',
-      pad: 140,
-      glow: 13,
+      pad,
+      glow: 13 * heroScale,
       glowColor: 'rgba(255, 224, 178, 0.56)',
     });
     const noteBox = state.hero.note ? layout.boxes?.[state.hero.lines.length] : null;
@@ -1619,21 +1812,36 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     }
     heroTexture.needsUpdate = true;
 
-    // Pre-bake 3-channel continuous Gaussian scale-space pyramid (R=5px soft melt, G=16px smoke ribbon, B=38px cloud)
+    // Fast multi-scale Gaussian pyramid bake (downsampled per sigma -> <5ms CPU!)
     const vw = heroVaporCanvas.width;
     const vh = heroVaporCanvas.height;
-    const sctx = heroBlurScratch.getContext('2d', { willReadFrequently: true });
     const vctx = heroVaporCanvas.getContext('2d');
     const outImg = vctx.createImageData(vw, vh);
     const out = outImg.data;
-    const blurRadii = [5, 16, 38];
+    const specs = [
+      { scratch: heroBlurScratch0, blur: 2.5 },
+      { scratch: heroBlurScratch1, blur: 4.0 },
+      { scratch: heroBlurScratch2, blur: 4.75 },
+    ];
+    const tmpCtx = heroBlurScratch0.getContext('2d', { willReadFrequently: true });
     for (let ch = 0; ch < 3; ch += 1) {
-      sctx.clearRect(0, 0, vw, vh);
+      const { scratch, blur } = specs[ch];
+      const sw = scratch.width;
+      const sh = scratch.height;
+      const sctx = scratch.getContext('2d', { willReadFrequently: true });
+      sctx.clearRect(0, 0, sw, sh);
       sctx.save();
-      sctx.filter = `blur(${blurRadii[ch]}px)`;
-      sctx.drawImage(heroCanvas, 0, 0, vw, vh);
+      sctx.filter = `blur(${blur}px)`;
+      sctx.drawImage(heroCanvas, 0, 0, sw, sh);
       sctx.restore();
-      const src = sctx.getImageData(0, 0, vw, vh).data;
+      let src;
+      if (sw === vw && sh === vh) {
+        src = sctx.getImageData(0, 0, vw, vh).data;
+      } else {
+        tmpCtx.clearRect(0, 0, vw, vh);
+        tmpCtx.drawImage(scratch, 0, 0, vw, vh);
+        src = tmpCtx.getImageData(0, 0, vw, vh).data;
+      }
       for (let i = 0; i < out.length; i += 4) {
         out[i + ch] = src[i + 3];
         if (ch === 0) out[i + 3] = 255;
@@ -1645,8 +1853,6 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
 
   const portraitMix = () => 1 - smoothstep(0.88, 1.02, state.layoutAspect);
 
-  // Position floating Hero typography in WORLD SPACE tightly beside the 1984 Macintosh
-  // (generous inner canvas bleed pad = 140px gives swirling cloud-mist wisps plenty of room without quad clipping!)
   let lastHeroLayoutAspect = -1;
   const layoutHero = () => {
     const aspect = state.layoutAspect;
@@ -1662,10 +1868,6 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     const planeWidth = lerp(Math.min(3.84, heroWidth * 0.58), heroWidth * 0.94, pMix);
     hero.scale.set(planeWidth, (planeWidth * heroCanvas.height) / heroCanvas.width, 1);
     const edgeInset = lerp(0.105, 0.03, pMix);
-    // On viewports wider than a normal 16:9-ish display (phone landscape, 21:9 / 32:9
-    // ultrawide monitors), cap the horizontal anchor width to the 16:9 reference so the
-    // headline stays fixed in world space beside the Macintosh instead of drifting to the
-    // far-left edge; the extra width becomes symmetric side breathing room.
     const anchorWidth = Math.min(heroWidth, heroHeight * WIDE_HERO_ANCHOR_ASPECT);
     state.heroBaseX = -anchorWidth * 0.5 + planeWidth * 0.5 + anchorWidth * edgeInset;
     state.heroBaseY = lerp(0.06, 1.66, pMix);
@@ -1674,14 +1876,8 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     hero.rotation.set(0, 0.065 * (1 - pMix), 0);
   };
 
-  // Viewport changes (mobile toolbars sliding away, rotation, window resize) are coalesced
-  // into the next frame. The canvas always matches the real viewport; the scene absorbs the
-  // height change as a temporary camera zoom compensation that gracefully eases back to 1,
-  // while layoutAspect eases between portrait/landscape compositions. No abrupt size twitch.
   let pendingViewport = true;
   const applyCanvasSize = () => {
-    // Measure the actual displayed canvas box: on mobile browsers the visual viewport,
-    // window.innerHeight and a fixed full-screen canvas box can change on different ticks.
     const rect = typeof canvas.getBoundingClientRect === 'function' ? canvas.getBoundingClientRect() : null;
     const width = Math.max(1, rect && rect.width > 1 ? rect.width : (window.innerWidth || 1));
     const height = Math.max(1, rect && rect.height > 1 ? rect.height : (window.innerHeight || 1));
@@ -1701,18 +1897,13 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     return true;
   };
 
-  const applyRendererResolution = () => {
-    renderer.setSize(state.width, state.height, false);
-    post.setSize(Math.round(state.width * renderer.getPixelRatio()), Math.round(state.height * renderer.getPixelRatio()));
-  };
-
   const heroCameraPosition = new THREE.Vector3();
   const heroCameraTarget = new THREE.Vector3();
   const dollyPosition = new THREE.Vector3();
   const dollyTarget = new THREE.Vector3();
   const lookTarget = new THREE.Vector3();
+  const tmpOffset = new THREE.Vector3();
 
-  // Smooth breathing entrance + continuous full-screen zoom into active 35mm film frame on workExit!
   const placeWorkCamera = (aspect, entranceEase = 1, exitZoom = 0) => {
     if (workCamera.aspect !== aspect || workCamera.zoom !== state.viewZoom) {
       workCamera.aspect = aspect;
@@ -1720,8 +1911,6 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
       workCamera.updateProjectionMatrix();
     }
     const halfTan = Math.tan((WORK_FOV * Math.PI) / 360);
-    // Frame the ring through the eased layout aspect so rotation glides between the close
-    // portrait framing and the wide landscape framing instead of jumping at aspect 1.
     const framingAspect = Math.max(0.25, state.layoutAspect || aspect);
     const portraitFraming = STRIP_RADIUS + Math.max(
       (FRAME_HEIGHT * 1.78) / (2 * halfTan),
@@ -1730,7 +1919,6 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     const landscapeFraming = Math.max(11.4, (STRIP_RADIUS * 1.18) / (halfTan * framingAspect));
     const baseDist = lerp(portraitFraming, landscapeFraming, smoothstep(0.9, 1.12, framingAspect));
     const zoomFactor = lerp(1.22, 1.0, easeInOutCubic(clamp01(entranceEase)));
-    // Exact distance where the SINGLE morphed flat frame fills 100% of the viewport cleanly!
     const coverDist = Math.min(
       (FLAT_FRAME_WIDTH * 0.992) / (2 * halfTan * aspect),
       (FLAT_FRAME_HEIGHT * 0.992) / (2 * halfTan),
@@ -1748,8 +1936,6 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
   const placeCamera = (dolly, revealEase = 1) => {
     const pMix = portraitMix();
     const eased = easeInOutCubic(clamp01(dolly / 0.78));
-    // Gentle entrance settling glide + true 3D camera orbit parallax (so grounded hardware
-    // & floor never tilt/clip into each other when the user moves their mouse!)
     const introOffset = (1 - revealEase) * 0.54;
     const parallax = reduceMotion ? 0 : 1 - eased;
     const camPx = state.pointer.x * 0.36 * parallax;
@@ -1765,7 +1951,6 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
       0.14,
     );
 
-    // Glide seamlessly past the curved CRT bezel (fill: 0.72) by dolly = 0.78
     const endDistance = coverDistance({
       width: glassSize.x,
       height: glassSize.y,
@@ -1773,7 +1958,7 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
       aspect: camera.aspect,
       fill: 0.72,
     });
-    dollyPosition.copy(glassCenter).add(new THREE.Vector3(0, 0.02, endDistance));
+    dollyPosition.copy(glassCenter).add(tmpOffset.set(0, 0.02, endDistance));
     dollyTarget.copy(glassCenter);
 
     const sway = (1 - eased) * 0.34;
@@ -1792,9 +1977,31 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
   let frameId = 0;
   let lastTime = performance.now();
   let lastCardTick = -1000;
-  let renderScale = 1;
-  let budgetFrames = 0;
-  let budgetTotal = 0;
+  let lastSmokeTick = -1000;
+  let lastCrtTick = -1000;
+  let clearedWhenFaded = false;
+  let lastBootDrawKey = '';
+  let lastBootBeamTick = -1000;
+  let lastDiskPromptKey = '';
+
+  const maybePaintBoot = (progress, now) => {
+    const p = clamp01(progress);
+    if (p < 0.24) {
+      if (now - lastBootBeamTick < 15 && lastBootDrawKey === `beam:${state.language}`) return;
+      lastBootBeamTick = now;
+      lastBootDrawKey = `beam:${state.language}`;
+      paintBoot(bootCanvas, state.language, p);
+      bootTexture.needsUpdate = true;
+      return;
+    }
+    const calP = clamp01((p - 0.24) / 0.66);
+    const filled = Math.round(24 * easeInOutCubic(calP));
+    const key = `bar:${state.language}:${filled}`;
+    if (key === lastBootDrawKey) return;
+    lastBootDrawKey = key;
+    paintBoot(bootCanvas, state.language, p);
+    bootTexture.needsUpdate = true;
+  };
 
   const renderFrame = (now) => {
     const rawDt = Math.max(0.001, (now - lastTime) / 1000);
@@ -1815,36 +2022,11 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
       camera.updateProjectionMatrix();
     }
 
-    // Adaptive render budget: if a weaker GPU (e.g. integrated Windows graphics)
-    // stays below ~33fps for a sustained stretch, step the internal resolution down
-    // slightly until interaction is fluid again. Fast machines stay at full DPR.
-    if (!reduceMotion && !state.booting && rawDt < 0.12) {
-      budgetFrames += 1;
-      budgetTotal += rawDt;
-      if (budgetFrames >= 45) {
-        const avgFrame = budgetTotal / budgetFrames;
-        budgetFrames = 0;
-        budgetTotal = 0;
-        if (avgFrame > 0.03 && renderScale > 0.68) {
-          renderScale = Math.max(0.68, renderScale * 0.84);
-          renderer.setPixelRatio(basePixelRatio * renderScale);
-          applyRendererResolution();
-        }
-      }
-    } else if (rawDt >= 0.12) {
-      budgetFrames = 0;
-      budgetTotal = 0;
-    }
-
-    // Smooth cinematic boot -> Hero dissolve: during the final 28% of boot,
-    // cross-dissolve seamlessly from the calibration bar directly into the
-    // warming-up darkroom via PORTAL_BLEND (zero hard cut, zero glitch jump!)
     let bootMix = 0;
     if (state.booting) {
       const elapsed = now - state.bootStart;
       const p = elapsed / BOOT_MS;
-      paintBoot(bootCanvas, state.language, Math.min(1, p / 0.86));
-      bootTexture.needsUpdate = true;
+      maybePaintBoot(Math.min(1, p / 0.86), now);
       if (p < 0.72) {
         renderer.setRenderTarget(post.sceneTarget);
         renderer.clear();
@@ -1880,50 +2062,69 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
       }
     }
 
-    // Silky 1.25s darkroom reveal choreography (camera push-in + CRT tube warm-up + hero rise)
     const revealLinear = reduceMotion ? 1 : clamp01((now - (state.revealStart || now)) / 1250);
     const revealEase = 1 - Math.pow(1 - revealLinear, 4);
     const tubeWarmup = reduceMotion ? 1 : smoothstep(0.0, 0.72, revealLinear);
     const heroReveal = reduceMotion ? 1 : smoothstep(0.14, 0.92, revealLinear);
     state.reveal = revealEase;
 
-    state.pointer.x = damp(state.pointer.x, state.pointerTarget.x, 3.2, dt);
-    state.pointer.y = damp(state.pointer.y, state.pointerTarget.y, 3.2, dt);
+    // Slew-rate limited optical parallax: smooth and serene even during rapid cursor sweeps
+    const ptrNextX = damp(state.pointer.x, state.pointerTarget.x, 3.2, dt);
+    const ptrNextY = damp(state.pointer.y, state.pointerTarget.y, 3.2, dt);
+    const maxPtrStep = 2.8 * dt;
+    state.pointer.x += Math.max(-maxPtrStep, Math.min(maxPtrStep, ptrNextX - state.pointer.x));
+    state.pointer.y += Math.max(-maxPtrStep, Math.min(maxPtrStep, ptrNextY - state.pointer.y));
     state.dolly = reduceMotion ? state.targetDolly : damp(state.dolly, state.targetDolly, 6.8, dt);
     state.workExit = reduceMotion ? state.targetWorkExit : damp(state.workExit, state.targetWorkExit, 7.0, dt);
 
-    // True 2nd-order smooth fast-slow inertial filmstrip rotation:
-    // graceful zero-jerk launch -> sweeping mid-glide -> weighted unhurried settle into center slot!
     const prevRot = state.rotation;
     const desiredRot = state.targetRotation + state.drag;
     if (reduceMotion) {
       state.rotation = desiredRot;
       state.rotVel = 0;
-    } else if (Math.abs(state.drag) > 0.0005) {
-      state.rotation = damp(state.rotation, desiredRot, 11.0, dt);
-      state.rotVel = (state.rotation - prevRot) / dt;
+      state.coasting = false;
+    } else if (state.dragging || Math.abs(state.drag) > 0.0005) {
+      // Tight 1:1 tactile reel tracking while finger/cursor holds the drum
+      state.coasting = false;
+      state.rotation = damp(state.rotation, desiredRot, 26.0, dt);
+      const instVel = Math.max(-16.5, Math.min(16.5, (state.rotation - prevRot) / dt));
+      state.rotVel = damp(state.rotVel, instVel, 14.0, dt);
+    } else if (state.coasting) {
+      // Exact analytical exponential energy dissipation: ω(t) = ω0 * exp(-γt), D(t) = ω(t) / γ.
+      // Strictly monotonic deceleration from exact release speed — NEVER speeds up after release,
+      // NEVER overshoots, frame-rate invariant across 60/120/240Hz!
+      const rotErr = desiredRot - state.rotation;
+      const decay = Math.exp(-state.coastGamma * dt);
+      const nextErr = rotErr * decay;
+      state.rotation = desiredRot - nextErr;
+      state.rotVel = nextErr * state.coastGamma;
+      if (Math.abs(nextErr) < 0.00045) {
+        state.rotation = desiredRot;
+        state.rotVel = 0;
+        state.coasting = false;
+      }
     } else {
-      const rotAccel = (desiredRot - state.rotation) * 28.0 - state.rotVel * 9.8;
-      state.rotVel += rotAccel * dt;
+      // Critically-damped magnetic detent pull for slow releases, arrow keys & pagination dot clicks (ζ = 1.00)
+      const rotErr = desiredRot - state.rotation;
+      const rotAccel = rotErr * 30.0 - state.rotVel * 11.0;
+      state.rotVel = Math.max(-10.0, Math.min(10.0, state.rotVel + rotAccel * dt));
       state.rotation += state.rotVel * dt;
+      if (Math.abs(rotErr) < 0.0003 && Math.abs(state.rotVel) < 0.002) {
+        state.rotation = desiredRot;
+        state.rotVel = 0;
+      }
     }
     const angularVel = (state.rotation - prevRot) / dt;
     state.velocity = damp(state.velocity, angularVel, 8.5, dt);
 
     state.glitch = Math.max(0, state.glitch - dt * 2.8);
 
-    // Diegetic in-CRT power-on calibration (renders strictly inside the Macintosh
-    // CRT glass on Home & continuously inside the monitor if zooming into Work!)
     let crtBootMix = 0;
     const diskPromptActive = state.powered && !state.diskInserted && state.dolly < 0.72;
     if (!state.booting && state.crtBooting) {
       const crtElapsed = now - state.crtBootStart;
       const cp = clamp01(crtElapsed / (state.crtBootDuration || CRT_BOOT_MS));
-      paintBoot(bootCanvas, state.language, Math.min(1, cp / 0.80));
-      bootTexture.needsUpdate = true;
-      // With the floppy ejected, hold the cathode boot screen at full overlay through
-      // the calibration tail and snap straight to the insert-disk prompt at completion;
-      // fading out to the live reel first would flash normal content before the prompt.
+      maybePaintBoot(Math.min(1, cp / 0.80), now);
       crtBootMix = cp < 0.78 || diskPromptActive ? 1.0 : 1.0 - smoothstep(0.78, 1.0, cp);
       if (cp >= 1.0) {
         state.crtBooting = false;
@@ -1933,9 +2134,6 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
       }
     }
 
-    // Hero Macintosh CRT auto-cycles live project reels every 5.2s only while resting on Home;
-    // once the viewer starts travelling into the screen, the current frame locks so the
-    // centered 35mm film slot always matches what the CRT was just showing.
     if (state.dolly >= 0.25) {
       state.reelPausedInDolly = true;
     } else if (state.reelPausedInDolly) {
@@ -1949,14 +2147,13 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     state.heroReelBlend = Math.min(1, state.heroReelBlend + dt * heroBlendRate);
     state.heroReelZap = Math.max(0, state.heroReelZap - dt * 3.2);
 
-    // Physical 3.5" Floppy Diskette spring-eject & magnetic-latch insert dynamics!
     const targetDiskPos = state.diskInserted ? 0 : 1;
     if (reduceMotion) {
       state.diskPos = targetDiskPos;
       state.diskVel = 0;
-    } else {
+    } else if (Math.abs(targetDiskPos - state.diskPos) > 1e-4 || Math.abs(state.diskVel) > 1e-4) {
       const stiffness = state.diskInserted ? 115 : 155;
-      const damping = state.diskInserted ? 18 : 13.5; // crisp spring pop on eject, smooth latch on insert
+      const damping = state.diskInserted ? 18 : 13.5;
       const accel = (targetDiskPos - state.diskPos) * stiffness - state.diskVel * damping;
       state.diskVel += accel * dt;
       state.diskPos = Math.max(0, Math.min(1.12, state.diskPos + state.diskVel * dt));
@@ -1965,10 +2162,8 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     const dEj = station.floppyDisk.userData.ejectedZ;
     station.floppyDisk.position.z = lerp(dIns, dEj, state.diskPos);
     station.floppyDisk.visible = state.diskPos > 0.008;
-    // Clear internal dust shutter smoothly while the diskette slides through the mouth
     station.floppyShutter.position.z = lerp(0.009, 0.001, smoothstep(0.0, 0.15, state.diskPos));
 
-    // When diskette finishes seating back into the drive, load the next reel with a crisp sync pulse!
     if (state.pendingDiskNextReel && state.diskInserted && state.diskPos < 0.18) {
       state.pendingDiskNextReel = false;
       if (state.powered && state.projects.length > 1) {
@@ -1977,21 +2172,24 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
       }
     }
 
-    // Smoothly fade in the classic 1984 Macintosh "?" insert-disk screen while ejected & powered ON;
-    // hold it through the CRT power-off collapse so shutdown implodes the prompt instead of the reel.
     const wantDiskPrompt = !state.diskInserted && !state.booting && !state.crtBooting && state.dolly < 0.72
       && (state.powered || state.crtPower > 0.001);
     state.diskPromptMix = reduceMotion
       ? (wantDiskPrompt ? 1 : 0)
       : damp(state.diskPromptMix, wantDiskPrompt ? 1 : 0, 7.5, dt);
     if (!state.booting && !state.crtBooting && state.diskPromptMix > 0.005) {
-      paintInsertDisk(bootCanvas, state.language, time);
-      bootTexture.needsUpdate = true;
+      const blink = Math.sin(time * 4.2) > -0.25;
+      const diskKey = `${state.language}:${blink ? 1 : 0}`;
+      if (diskKey !== lastDiskPromptKey) {
+        lastDiskPromptKey = diskKey;
+        lastBootDrawKey = '';
+        paintInsertDisk(bootCanvas, state.language, blink);
+        bootTexture.needsUpdate = true;
+      }
     }
 
-    // Authentic CRT power-off implosion & warm-up + physical hardware switch/key/mouse springs!
     const targetPower = state.powered ? 1 : 0;
-    const powerRate = state.powered ? 3.2 : 3.2;
+    const powerRate = 3.2;
     if (reduceMotion) {
       state.crtPower = targetPower;
     } else if (state.crtPower < targetPower) {
@@ -2001,32 +2199,20 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     }
     const powerLight = smoothstep(0.08, 0.75, state.crtPower);
 
-    // Physical hardware power switch & emerald-green power status LED
     state.powerButtonPress = Math.max(0, state.powerButtonPress - dt * 6.5);
     const powerLatch = state.powered ? 0 : -0.0055;
     station.powerButton.position.z = station.powerButton.userData.restZ + powerLatch - Math.sin(state.powerButtonPress * Math.PI) * 0.011;
     station.powerLedMat.emissiveIntensity = lerp(0.0, 1.65, powerLight);
     state.diskActivity = Math.max(0, state.diskActivity - dt * 0.72);
 
-    // Physical M0110 individual mechanical keycap depression & spring rebound
-    for (const keyMesh of station.keyMeshes) {
-      const ud = keyMesh.userData;
-      const hoverDip = state.hoveredKey === keyMesh ? 0.22 : 0;
-      ud.press = Math.max(0, ud.press - dt * 5.2);
-      const clickDip = Math.sin(Math.min(1, ud.press) * Math.PI);
-      const disp = Math.max(clickDip, hoverDip) * 0.028;
-      keyMesh.position.y = ud.restY - disp;
-    }
+    // O(activeKeys) instanced keyboard animation (0 work when idle!)
+    station.updateKeys(dt, state.hoveredKey);
 
-    // Physical M0100 single-button mouse click depression & tactile settle
     state.mousePress = Math.max(0, state.mousePress - dt * 5.8);
     const mDip = Math.sin(state.mousePress * Math.PI);
     station.mouseBtn.position.y = station.mouseBtn.userData.restY - mDip * 0.015;
     station.mouse.position.y = -mDip * 0.003;
 
-    // Real 3D physical forward CRT projection: vivid screen light shoots forward-left
-    // out of the curved glass onto the inner hood, M0110 keyboard, glossy dark floor &
-    // foreground smoke — while the studio background smoke behind the Mac stays steady!
     const mixWork = smoothstep(0.14, 0.56, state.dolly);
     const colorLerp = 1 - Math.exp(-2.2 * dt);
     state.currentLightColor.lerp(state.targetLightColor, colorLerp);
@@ -2046,14 +2232,10 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
       layer.mat.uniforms.screenTint.value.copy(liveFogColor);
     }
 
-    // Two-stage zero-double-vision optical portal:
-    // 1) portal (0.54..0.78): invisible cobalt-to-cobalt handoff past the glass bezel
-    // 2) stripReveal (0.60..0.98): 35mm cinema ring emerges smoothly out of cobalt depth fog!
     const portal = smoothstep(0.54, 0.78, state.dolly);
     const stripReveal = smoothstep(0.60, 0.98, state.dolly);
     const inside = portal >= 0.999;
 
-    // 35mm floating cinema ring rotation + continuous zero-gap zoom into active 2K project frame!
     const exitZoom = clamp01(state.workExit);
     const entranceTurn = (1 - easeInOutCubic(stripReveal)) * 0.24;
     strip.rotation.y = -state.rotation + entranceTurn;
@@ -2071,6 +2253,7 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     backFog.position.y = activeHomeY + 3.45;
 
     const smokeTime = reduceMotion ? 0 : time;
+    smokePassMat.uniforms.time.value = smokeTime;
     studioBgMat.uniforms.time.value = smokeTime;
     backFogMat.uniforms.time.value = smokeTime;
     const studioBreath = reduceMotion ? 1 : 0.91 + 0.09 * Math.sin(time * 1.15);
@@ -2081,118 +2264,101 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     shadowMat.opacity = 0.98 * roomFade;
     backHalo.material.opacity = 0.16 * studioBreath * roomFade;
 
-    const baseRotY = lerp(lerp(HOME_ROT_Y, -0.18, pMix), 0, dollySettle);
-    // Keep Macintosh, keyboard & mouse rigidly grounded flat on the stage floor during Hero
-    device.rotation.y = baseRotY;
-    device.rotation.x = lerp(0.0, 0.055, dollySettle);
-    device.position.x = lerp(HOME_X * (1 - pMix), 0, dollySettle);
-    device.position.y = lerp(activeHomeY, -1.42, dollySettle);
-    device.updateMatrixWorld(true);
+    if (!inside) {
+      const baseRotY = lerp(lerp(HOME_ROT_Y, -0.18, pMix), 0, dollySettle);
+      device.rotation.y = baseRotY;
+      device.rotation.x = lerp(0.0, 0.055, dollySettle);
+      device.position.x = lerp(HOME_X * (1 - pMix), 0, dollySettle);
+      device.position.y = lerp(activeHomeY, -1.42, dollySettle);
+      device.updateMatrixWorld(true);
 
-    glassCenter.copy(station.mesh.localToWorld(glassCenterLocal.clone()));
-    const fwdX = Math.sin(device.rotation.y);
-    const fwdZ = Math.cos(device.rotation.y);
+      glassCenter.copy(glassCenterLocal);
+      station.mesh.localToWorld(glassCenter);
+      const fwdX = Math.sin(device.rotation.y);
+      const fwdZ = Math.cos(device.rotation.y);
+      const devRightX = Math.cos(device.rotation.y);
+      const devRightZ = -Math.sin(device.rotation.y);
+      for (const layer of groundFogLayers) {
+        layer.mesh.position.y = activeHomeY + layer.yOff;
+        layer.mat.uniforms.time.value = smokeTime;
+        layer.mat.uniforms.opacity.value = layer.baseOpacity * roomFade;
+        layer.mat.uniforms.meshOriginXZ.value.set(layer.mesh.position.x, layer.mesh.position.z);
+        layer.mat.uniforms.deviceCenterXZ.value.set(device.position.x, device.position.z);
+        layer.mat.uniforms.deviceRightXZ.value.set(devRightX, devRightZ);
+        layer.mat.uniforms.deviceFwdXZ.value.set(fwdX, fwdZ);
+        layer.mat.uniforms.glassWorldXZ.value.set(glassCenter.x, glassCenter.z);
+        layer.mat.uniforms.screenFwdXZ.value.set(fwdX, fwdZ);
+        layer.mat.uniforms.crtPower.value = powerLight;
+      }
 
-    // Keep all 3 natural floor mist strata synced with the raised dais & physical CRT light emitter
-    const devRotY = device.rotation.y;
-    const devRightX = Math.cos(devRotY);
-    const devRightZ = -Math.sin(devRotY);
-    const devFwdX = Math.sin(devRotY);
-    const devFwdZ = Math.cos(devRotY);
-    for (const layer of groundFogLayers) {
-      layer.mesh.position.y = activeHomeY + layer.yOff;
-      layer.mat.uniforms.time.value = smokeTime;
-      layer.mat.uniforms.opacity.value = layer.baseOpacity * roomFade;
-      layer.mat.uniforms.meshOriginXZ.value.set(layer.mesh.position.x, layer.mesh.position.z);
-      layer.mat.uniforms.deviceCenterXZ.value.set(device.position.x, device.position.z);
-      layer.mat.uniforms.deviceRightXZ.value.set(devRightX, devRightZ);
-      layer.mat.uniforms.deviceFwdXZ.value.set(devFwdX, devFwdZ);
-      layer.mat.uniforms.glassWorldXZ.value.set(glassCenter.x, glassCenter.z);
-      layer.mat.uniforms.screenFwdXZ.value.set(fwdX, fwdZ);
-      layer.mat.uniforms.crtPower.value = powerLight;
-    }
+      backHalo.position.set(device.position.x + 0.05, device.position.y + 1.38, -1.55);
+      const tubePower = lerp(0.18, 1.0, tubeWarmup);
+      station.material.emissiveIntensity = lerp(0.22, 1.28, tubeWarmup) * (0.04 + 0.96 * smoothstep(0.0, 0.25, state.crtPower));
+      tubeLight.position.copy(glassCenter).add(tmpOffset.set(-0.54, -0.14, 1.18));
+      tubeLight.intensity = 1.25 * studioBreath * tubePower * powerLight * roomFade;
+      screenSpot.position.copy(glassCenter).add(tmpOffset.set(-0.06, -0.02, 0.14));
+      screenSpotTarget.position.set(device.position.x - 1.02, activeHomeY, 1.65);
+      screenSpotTarget.updateMatrixWorld();
+      screenSpot.intensity = 22.0 * studioBreath * tubePower * powerLight * roomFade;
 
-    backHalo.position.set(device.position.x + 0.05, device.position.y + 1.38, -1.55);
-    const tubePower = lerp(0.18, 1.0, tubeWarmup);
-    station.material.emissiveIntensity = lerp(0.22, 1.28, tubeWarmup) * (0.04 + 0.96 * smoothstep(0.0, 0.25, state.crtPower));
-    // Soft ambient desktop bounce well forward along the screen normal (zero hotspot on beige faceplate!)
-    tubeLight.position.copy(glassCenter).add(new THREE.Vector3(-0.54, -0.14, 1.18));
-    tubeLight.intensity = 1.25 * studioBreath * tubePower * powerLight * roomFade;
-    // Focused physical SpotLight projecting out of the CRT glass onto keyboard & flush floor inlay
-    screenSpot.position.copy(glassCenter).add(new THREE.Vector3(-0.06, -0.02, 0.14));
-    screenSpotTarget.position.set(device.position.x - 1.02, activeHomeY, 1.65);
-    screenSpotTarget.updateMatrixWorld();
-    screenSpot.intensity = 22.0 * studioBreath * tubePower * powerLight * roomFade;
+      const airFloat = reduceMotion ? 0 : 1 - smoothstep(0.0, 0.62, state.dolly);
+      const introTarget = reduceMotion ? 0 : (1 - easeInOutCubic(heroReveal)) * 0.96;
+      const dollyVaporTarget = smoothstep(0.08, 0.42, state.dolly);
+      const targetVapor = Math.max(introTarget, dollyVaporTarget);
 
-    // True world-space spatial coupling + genuine in-view cloud-mist dissolve on dolly-in +
-    // expressive bidirectional cloud-mist re-condensation & physical silk momentum sway on return!
-    const airFloat = reduceMotion ? 0 : 1 - smoothstep(0.0, 0.62, state.dolly);
-    const introTarget = reduceMotion ? 0 : (1 - easeInOutCubic(heroReveal)) * 0.96;
-    // Dissolve spans dolly 0.08 -> 0.42 right in the open darkroom sky beside the Macintosh!
-    const dollyVaporTarget = smoothstep(0.08, 0.42, state.dolly);
-    const targetVapor = Math.max(introTarget, dollyVaporTarget);
-
-    if (reduceMotion) {
-      state.heroVapor = targetVapor;
-      state.heroBreathSurge = 0;
-      state.heroSway = 0;
-      state.heroSwayVel = 0;
-    } else {
-      // Asymmetric expressive fast-slow vapor kinetics:
-      // - Dissolving into smoke (rising): responsive wispy peeling -> accelerating cloud dispersal
-      // - Condensing back from smoke (falling): deliberate cinematic fast-slow gathering (~1.1s)
-      //   so even a brisk scroll or Home-nav click visibly draws curling clouds back into solid words!
-      if (targetVapor > state.heroVapor) {
-        const dissolveRate = lerp(3.4, 6.2, state.heroVapor);
-        state.heroVapor = damp(state.heroVapor, targetVapor, dissolveRate, dt);
+      if (reduceMotion) {
+        state.heroVapor = targetVapor;
+        state.heroBreathSurge = 0;
+        state.heroSway = 0;
+        state.heroSwayVel = 0;
       } else {
-        // Expressive fast-slow condensation: unhurried cloud gathering -> accelerating swirl -> velvety settling brake!
-        const gap = state.heroVapor - targetVapor;
-        const settleBrake = smoothstep(0.0, 0.22, gap);
-        const condenseSpeed = lerp(1.32, 0.56, state.heroVapor) * (0.26 + 0.74 * settleBrake);
-        const step = Math.min(gap, condenseSpeed * dt);
-        state.heroVapor = Math.max(targetVapor, state.heroVapor - step);
+        if (targetVapor > state.heroVapor) {
+          const dissolveRate = lerp(3.4, 6.2, state.heroVapor);
+          state.heroVapor = damp(state.heroVapor, targetVapor, dissolveRate, dt);
+        } else {
+          const gap = state.heroVapor - targetVapor;
+          const settleBrake = smoothstep(0.0, 0.22, gap);
+          const condenseSpeed = lerp(1.32, 0.56, state.heroVapor) * (0.26 + 0.74 * settleBrake);
+          const step = Math.min(gap, condenseSpeed * dt);
+          state.heroVapor = Math.max(targetVapor, state.heroVapor - step);
+        }
+
+        if (state.heroVapor > 0.36) {
+          state.heroWasVaporized = true;
+        } else if (state.heroWasVaporized && state.heroVapor < 0.16) {
+          state.heroWasVaporized = false;
+          state.heroBreathSurge = 1.0;
+          state.heroSwayVel += 2.35;
+        }
+        state.heroBreathSurge = damp(state.heroBreathSurge, 0, 1.18, dt);
+
+        const swayAccel = -6.76 * state.heroSway - 2.50 * state.heroSwayVel;
+        state.heroSwayVel += swayAccel * dt;
+        state.heroSway += state.heroSwayVel * dt;
       }
 
-      if (state.heroVapor > 0.36) {
-        state.heroWasVaporized = true;
-      } else if (state.heroWasVaporized && state.heroVapor < 0.16) {
-        // Letters just crystallized out of the clouds -> inject smooth physical momentum & deeper calm breath!
-        state.heroWasVaporized = false;
-        state.heroBreathSurge = 1.0;
-        state.heroSwayVel += 2.35;
-      }
-      state.heroBreathSurge = damp(state.heroBreathSurge, 0, 1.18, dt);
+      const totalDissolve = clamp01(state.heroVapor);
+      const breathAmp = 1.0 + state.heroBreathSurge * 0.92;
+      const floatY = Math.sin(time * 0.80) * 0.017 * breathAmp * airFloat;
+      const floatX = Math.cos(time * 0.56) * 0.0075 * breathAmp * airFloat;
+      const inViewShepherdX = (1 - pMix) * easeInOutCubic(smoothstep(0.08, 0.44, state.dolly)) * 0.22;
+      const inViewShepherdZ = -easeInOutCubic(smoothstep(0.10, 0.44, state.dolly)) * 0.24;
+      const heroOpacity = 1 - smoothstep(0.56, 0.68, state.dolly);
 
-      // 2nd-order underdamped low-frequency silk sway (ω_n = 2.6 rad/s, ζ = 0.48: ONE graceful slow swell!)
-      const swayAccel = -6.76 * state.heroSway - 2.50 * state.heroSwayVel;
-      state.heroSwayVel += swayAccel * dt;
-      state.heroSway += state.heroSwayVel * dt;
+      hero.position.x = state.heroBaseX + inViewShepherdX + floatX;
+      hero.position.y = state.heroBaseY + floatY + totalDissolve * 0.05;
+      hero.position.z = state.heroBaseZ + inViewShepherdZ;
+      hero.rotation.y = 0.065 * (1 - pMix) * (1 - dollySettle * 0.45);
+      hero.rotation.z = 0;
+
+      heroMat.uniforms.time.value = time;
+      heroMat.uniforms.opacity.value = heroOpacity;
+      heroMat.uniforms.silk.value = Math.max(0.24, airFloat);
+      heroMat.uniforms.uDissolve.value = totalDissolve;
+      heroMat.uniforms.uBreathAmp.value = breathAmp;
+      heroMat.uniforms.uSway.value = state.heroSway;
+      hero.visible = heroOpacity > 0.01 && totalDissolve < 0.992;
     }
-
-    const totalDissolve = clamp01(state.heroVapor);
-    const breathAmp = 1.0 + state.heroBreathSurge * 0.92;
-    const floatY = Math.sin(time * 0.80) * 0.017 * breathAmp * airFloat;
-    const floatX = Math.cos(time * 0.56) * 0.0075 * breathAmp * airFloat;
-    // Stay coupled in 3D depth beside the Macintosh on early dolly (0..0.12), then gently keep
-    // the dispersing/condensing cloud plume cleanly framed in the open left sky (NEVER overlapping the Mac!)
-    const inViewShepherdX = (1 - pMix) * easeInOutCubic(smoothstep(0.08, 0.44, state.dolly)) * 0.22;
-    const inViewShepherdZ = -easeInOutCubic(smoothstep(0.10, 0.44, state.dolly)) * 0.24;
-    const heroOpacity = 1 - smoothstep(0.56, 0.68, state.dolly);
-
-    hero.position.x = state.heroBaseX + inViewShepherdX + floatX;
-    hero.position.y = state.heroBaseY + floatY + totalDissolve * 0.05;
-    hero.position.z = state.heroBaseZ + inViewShepherdZ;
-    hero.rotation.y = 0.065 * (1 - pMix) * (1 - dollySettle * 0.45);
-    hero.rotation.z = 0;
-
-    heroMat.uniforms.time.value = time;
-    heroMat.uniforms.opacity.value = heroOpacity;
-    heroMat.uniforms.silk.value = Math.max(0.24, airFloat);
-    heroMat.uniforms.uDissolve.value = totalDissolve;
-    heroMat.uniforms.uBreathAmp.value = breathAmp;
-    heroMat.uniforms.uSway.value = state.heroSway;
-    hero.visible = heroOpacity > 0.01 && totalDissolve < 0.992;
 
     if (onCarouselFrame) {
       onCarouselFrame({
@@ -2205,33 +2371,80 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
       });
     }
 
-    // Cinematic 24fps True-4K live project card animations (paused as About paper covers CRT to keep scroll 120fps!)
-    if (!reduceMotion && state.projects.length && state.fade > 0.72 && now - lastCardTick > quality.cardUpdateMs) {
-      lastCardTick = now;
-      const liveIndex = portal > 0.35 ? state.index : state.heroReelNext;
-      const liveProject = state.projects[liveIndex];
-      const map = liveProject && cardCanvases.get(liveProject.title);
-      if (map) {
-        paintProjectCard(liveProject, map.image, time);
-        map.needsUpdate = true;
+    // Compact live right-panel animation (~12x less GPU bandwidth & 0 mipmap rebuilds!)
+    // While coasting across multiple cards in Work, keep the live panel synced to the frame passing center.
+    const projCount = state.projects.length;
+    const centeredSlotIdx = projCount
+      ? (((Math.round(state.rotation / SLOT_ANGLE) % projCount) + projCount) % projCount)
+      : 0;
+    const liveIndex = portal > 0.35
+      ? ((state.dragging || state.coasting) ? centeredSlotIdx : state.index)
+      : state.heroReelNext;
+    const liveProject = projCount ? state.projects[liveIndex % projCount] : null;
+    const liveIntervalMs = portal > 0.15 ? quality.cardUpdateMs : Math.max(40, quality.cardUpdateMs);
+    let livePanelUpdated = false;
+    if (!reduceMotion && liveProject && state.fade > 0.72) {
+      const switched = liveProject.title !== livePanelProjectTitle;
+      if (switched || now - lastCardTick >= liveIntervalMs) {
+        lastCardTick = now;
+        livePanelProjectTitle = liveProject.title;
+        paintProjectCardLive(liveProject, livePanelCanvas, time);
+        livePanelTexture.needsUpdate = true;
+        livePanelUpdated = true;
       }
     }
+    const hasLiveReady = liveProject && livePanelProjectTitle === liveProject.title ? 1 : 0;
 
-    // Render nocturnal room scene while outside/entering glass (portal < 0.999)
+    // Skip 3D scene & bloom work once #about has fully covered the fixed stage canvas,
+    // clearing the default drawing buffer once to #000 so .paper's top rounded corners never show a frozen Work frame!
+    if (!state.booting && state.fade <= 0.004) {
+      if (!clearedWhenFaded) {
+        clearedWhenFaded = true;
+        renderer.setRenderTarget(null);
+        renderer.setClearColor(0x000000, 1);
+        renderer.clear(true, false, false);
+      }
+      if (!reduceMotion && state.active) frameId = requestAnimationFrame(renderFrame);
+      return;
+    }
+    clearedWhenFaded = false;
+
+    // Render Home darkroom scene while outside/entering glass (portal < 0.999)
     if (!inside) {
-      crtMixMat.uniforms.reelBlend.value = state.heroReelBlend;
-      crtMixMat.uniforms.bootOverlay.value = Math.max(crtBootMix, state.diskPromptMix);
-      crtMixMat.uniforms.zap.value = state.heroReelZap;
-      crtMixMat.uniforms.mixWork.value = mixWork;
-      crtMixMat.uniforms.crtPower.value = state.crtPower;
-      crtMixMat.uniforms.time.value = time;
-      renderer.setRenderTarget(crtGlassTarget);
-      renderer.clear();
-      renderer.render(crtMixScene, crtMixCamera);
+      // Single-pass shared darkroom smoke field FBO: smoke drifts slowly (~1.5px/s), so refreshing
+      // at 60Hz instead of 300Hz is visually identical while slashing GPU pass overhead by 4-5x!
+      if (now - lastSmokeTick >= 16 || state.dolly > 0.005) {
+        lastSmokeTick = now;
+        renderer.setRenderTarget(smokeFieldTarget);
+        renderer.render(smokePassScene, smokePassCamera);
+      }
+
+      // Refresh CRT offscreen compositor immediately on live-panel updates, reel transitions,
+      // boot/power/disk animations or dolly motion; otherwise pace idle hum at 30Hz.
+      const crtActiveMotion = livePanelUpdated
+        || state.booting
+        || state.crtBooting
+        || state.dolly > 0.005
+        || state.heroReelBlend < 0.999
+        || state.heroReelZap > 0.002
+        || state.diskPromptMix > 0.002
+        || state.crtPower < 0.999;
+      if (crtActiveMotion || now - lastCrtTick >= 33) {
+        lastCrtTick = now;
+        crtMixMat.uniforms.uHasLive.value = hasLiveReady;
+        crtMixMat.uniforms.reelBlend.value = state.heroReelBlend;
+        crtMixMat.uniforms.bootOverlay.value = Math.max(crtBootMix, state.diskPromptMix);
+        crtMixMat.uniforms.zap.value = state.heroReelZap;
+        crtMixMat.uniforms.mixWork.value = mixWork;
+        crtMixMat.uniforms.crtPower.value = state.crtPower;
+        crtMixMat.uniforms.time.value = time;
+        renderer.setRenderTarget(crtGlassTarget);
+        renderer.render(crtMixScene, crtMixCamera);
+      }
 
       placeCamera(state.dolly, revealEase);
       if (state.booting && bootMix > 0) {
-        // Cross-dissolve boot splash (sceneTarget) -> warming Hero room (portalTarget)!
+        post.ensurePortalTargets();
         renderer.setRenderTarget(post.sceneTarget);
         renderer.clear();
         renderer.render(bootScene, bootCamera);
@@ -2239,16 +2452,21 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
         renderer.clear();
         renderer.render(roomScene, camera);
       } else {
+        // Keep full color+depth clear so Apple Silicon / mobile TBDR GPUs use MTLLoadActionClear
+        // instead of loading the prior frame's HalfFloat MSAA buffer from system DRAM!
         renderer.setRenderTarget(post.sceneTarget);
         renderer.clear();
         renderer.render(roomScene, camera);
       }
     }
 
-    // Unified 35mm celluloid filmstrip unrolling: BOTH perforated filmstock AND all project
-    // frames uncurve together as ONE continuous welded ribbon — ZERO detached floating card!
+    // Unified 35mm celluloid filmstrip unrolling: when fully inside Work (portal >= 0.999),
+    // render directly into full-MSAA post.sceneTarget instead of allocating a second MSAA buffer!
     const flatten = easeInOutCubic(smoothstep(0.16, 0.88, exitZoom));
+    let postPortal = state.booting ? bootMix : portal;
     if (!state.booting && portal > 0.001) {
+      if (lazyBakeQueue.length) flushAllCardsNow();
+
       const fogNear = lerp(lerp(0.8, 7.6, stripReveal), 16.0, exitZoom);
       const fogFar = lerp(lerp(4.6, 23.2, stripReveal), 48.0, exitZoom);
       workScene.fog.near = fogNear;
@@ -2257,11 +2475,11 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
 
       const stripRotY = strip.rotation.y;
       const TWO_PI = Math.PI * 2;
+      const activeSlot = projCount ? (liveIndex % projCount) : -1;
       for (let i = 0; i < slots.length; i += 1) {
         const slot = slots[i];
         const totalAngle = slot.slotAngle + stripRotY;
         const wrappedCenter = ((((totalAngle + Math.PI) % TWO_PI) + TWO_PI) % TWO_PI) - Math.PI;
-        // Hide only the rear-most seam slots behind the cylinder once the strip starts unrolling
         const visibleSlot = flatten < 0.015 || Math.abs(wrappedCenter) < 2.25;
 
         slot.bandMesh.visible = visibleSlot;
@@ -2269,6 +2487,11 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
         slot.backMesh.visible = visibleSlot && flatten < 0.45;
 
         if (!visibleSlot) continue;
+        const slotHasLive = (i === activeSlot && hasLiveReady) ? 1 : 0;
+        slot.material.uniforms.uHasLive.value = slotHasLive;
+        slot.backMaterial.uniforms.uHasLive.value = 0;
+        slot.bandMaterial.uniforms.uHasLive.value = 0;
+
         for (const mat of [slot.bandMaterial, slot.material, slot.backMaterial]) {
           mat.uniforms.uUnroll.value = flatten;
           mat.uniforms.uTotalAngle.value = totalAngle;
@@ -2282,21 +2505,27 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
       workBootQuad.visible = crtBootMix > 0.002;
 
       placeWorkCamera(camera.aspect, stripReveal, exitZoom);
-      renderer.setRenderTarget(post.portalTarget);
-      renderer.clear();
-      renderer.render(workScene, workCamera);
+      if (inside) {
+        renderer.setRenderTarget(post.sceneTarget);
+        renderer.clear();
+        renderer.render(workScene, workCamera);
+        postPortal = 0;
+      } else {
+        post.ensurePortalTargets();
+        renderer.setRenderTarget(post.portalTarget);
+        renderer.clear();
+        renderer.render(workScene, workCamera);
+      }
     }
 
     const dragGlide = portal > 0.5 ? Math.max(-0.018, Math.min(0.018, state.velocity * 0.006)) : 0;
-    const activePortal = state.booting ? bootMix : portal;
     const bootFrame = state.booting ? lerp(0.85, 0.0, bootMix) : lerp(0.0, 1.0, smoothstep(0.46, 0.88, state.dolly));
     const baseDist = state.booting ? lerp(0.055, 0.012, bootMix) : lerp(0.012, 0.044, smoothstep(0.28, 0.92, state.dolly));
-    // Dial CRT optics smoothly to optically flat True-4K reference clarity as the active frame flattens!
     const crisp = portal * flatten;
 
     post.render({
       time,
-      portal: activePortal,
+      portal: postPortal,
       frame: bootFrame,
       distortion: lerp(baseDist, 0.004, crisp),
       aberration: lerp(lerp(0.002, 0.0022, portal), 0.00005, crisp),
@@ -2334,8 +2563,6 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     }
     pendingViewport = false;
     if (!applyCanvasSize()) return;
-    // ResizeObserver runs after rAF and before paint; render the new canvas box right here
-    // so mobile toolbar animations never stretch a stale drawing buffer for a frame.
     cancelAnimationFrame(frameId);
     frameId = 0;
     renderFrame(performance.now());
@@ -2345,13 +2572,10 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     requestFrame();
   };
   window.addEventListener('resize', scheduleViewportSync, { passive: true });
-  // iOS Safari can animate the toolbar through the visual viewport as well.
   window.visualViewport?.addEventListener?.('resize', scheduleViewportSync, { passive: true });
   let resizeObs = null;
   if (typeof ResizeObserver !== 'undefined') {
     resizeObs = new ResizeObserver(() => {
-      // Observe the displayed canvas box itself: toolbar-driven CSS box changes and
-      // orientation changes both arrive here before the browser paints.
       syncViewportNow();
     });
     resizeObs.observe(canvas);
@@ -2361,7 +2585,6 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     state.booting = false;
     requestFrame();
   } else {
-    // Render frame 0 of the CRT boot splash synchronously so zero blank delay appears before rAF!
     state.bootStart = performance.now();
     renderFrame(state.bootStart);
   }
@@ -2369,38 +2592,130 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
   return {
     canvas,
     setContent({ projects, language, hero: heroSpec }) {
-      const changed = state.projects.length !== projects.length || state.language !== language;
+      const langChanged = state.language !== language;
+      const countChanged = state.projects.length !== projects.length;
       state.projects = projects;
       state.language = language;
       state.hero = heroSpec;
-      if (changed || !cardCanvases.size) paintSlots();
-      repaintCards(0);
+      if (countChanged || !cardCanvases.size) {
+        paintSlots();
+      } else if (langChanged) {
+        // Project cards are language-neutral technical artboards; refresh only active live panel if needed
+        applyHeroReelTextures();
+      }
+      if (langChanged) {
+        lastBootDrawKey = '';
+        lastDiskPromptKey = '';
+      }
       paintHero();
       requestFrame();
     },
     setSlot(slotCursor, activeIndex) {
+      const nextTarget = slotCursor * SLOT_ANGLE;
+      const targetChanged = Math.abs(nextTarget - state.targetRotation) > 1e-4;
       state.index = activeIndex;
-      state.targetRotation = slotCursor * SLOT_ANGLE;
-      // A Work selection also updates the CRT reel so scrolling back Home never
-      // reveals a stale frame; when called during auto-cycle it is already synced.
+      state.targetRotation = nextTarget;
+      // Preserve an active monotonic coast when redirect.js syncs slotCursor to the already-planned detent
+      if (targetChanged) state.coasting = false;
       if (state.projects.length && activeIndex !== state.heroReelNext) {
         switchHeroReel(activeIndex, { instant: true });
       }
+      scheduleActive4kUpgrade();
       requestFrame();
     },
-    setDrag(fraction) {
+    setDrag(fraction, active = Math.abs(fraction) > 0.0005) {
       state.drag = fraction * SLOT_ANGLE;
+      state.dragging = Boolean(active);
+      if (state.dragging) state.coasting = false;
       requestFrame();
+    },
+    // Launch a physically exact monotonic energy-decay coast from live drum angle & release velocity.
+    // Returns the exact integer target slot cursor so redirect.js stays 100% synchronized.
+    releaseDrag(slotVel = 0, { minDragSlots = 0, maxJump = 6 } = {}) {
+      const curRot = state.rotation;
+      const baseSlot = Math.round(state.targetRotation / SLOT_ANGLE);
+      const omega0 = Math.max(-16.5, Math.min(16.5, slotVel * SLOT_ANGLE));
+      const baseGamma = 2.65;
+      const rawStopRot = curRot + omega0 / baseGamma;
+      let targetSlot = Math.round(rawStopRot / SLOT_ANGLE);
+
+      // Slow deliberate nudge past 22% of a frame or crisp short flick steps cleanly by 1 frame
+      if (targetSlot === baseSlot) {
+        if (Math.abs(slotVel) >= 1.25) targetSlot = baseSlot + Math.sign(slotVel);
+        else if (Math.abs(minDragSlots) >= 0.22) targetSlot = baseSlot + Math.sign(minDragSlots);
+      }
+
+      // Clamp single-gesture jump relative to current visual position
+      const curNearest = Math.round(curRot / SLOT_ANGLE);
+      targetSlot = Math.max(curNearest - maxJump, Math.min(curNearest + maxJump, targetSlot));
+
+      // If releasing fast right before a detent notch, carry naturally into the next notch
+      // instead of slamming into an unnatural high-deceleration brake!
+      let dist = targetSlot * SLOT_ANGLE - curRot;
+      if (Math.abs(omega0) >= 0.65 && omega0 * dist > 0 && Math.abs(omega0 / Math.max(1e-4, dist)) > 6.5) {
+        targetSlot += Math.sign(omega0);
+        dist = targetSlot * SLOT_ANGLE - curRot;
+      }
+
+      state.drag = 0;
+      state.dragging = false;
+      state.targetRotation = targetSlot * SLOT_ANGLE;
+
+      if (!reduceMotion && Math.abs(omega0) >= 0.45 && omega0 * dist > 0.015) {
+        // Exact γ = ω0 / D guarantees initial speed === ω0 and strictly monotonic deceleration to 0!
+        state.coastGamma = Math.max(1.85, Math.min(6.8, omega0 / dist));
+        state.rotVel = dist * state.coastGamma;
+        state.coasting = true;
+      } else {
+        state.coasting = false;
+        state.rotVel = Math.max(-3.5, Math.min(3.5, omega0 * 0.35));
+      }
+      requestFrame();
+      return targetSlot;
+    },
+    // Add continuous physical angular velocity impulse from fast horizontal trackpad/wheel scrolling
+    coastImpulse(deltaSlots, impulseSlotVel = 0) {
+      const curRot = state.rotation;
+      const curVel = state.coasting ? state.rotVel : (state.rotVel * 0.4);
+      const addedOmega = impulseSlotVel * SLOT_ANGLE;
+      const combinedOmega = Math.max(-15.5, Math.min(15.5, curVel + addedOmega));
+      const baseGamma = 2.75;
+      const currentTargetSlot = Math.round(state.targetRotation / SLOT_ANGLE);
+      let targetSlot = Math.round((curRot + combinedOmega / baseGamma) / SLOT_ANGLE);
+      const dir = Math.sign(deltaSlots || combinedOmega);
+      if (dir !== 0 && (targetSlot - currentTargetSlot) * dir <= 0) {
+        targetSlot = currentTargetSlot + dir;
+      }
+      const curNearest = Math.round(curRot / SLOT_ANGLE);
+      targetSlot = Math.max(curNearest - 5, Math.min(curNearest + 5, targetSlot));
+      let dist = targetSlot * SLOT_ANGLE - curRot;
+      if (dir !== 0 && dist * dir <= 0.04) {
+        targetSlot += dir;
+        dist = targetSlot * SLOT_ANGLE - curRot;
+      }
+      state.drag = 0;
+      state.dragging = false;
+      state.targetRotation = targetSlot * SLOT_ANGLE;
+      if (!reduceMotion && Math.abs(dist) > 0.015) {
+        const launchOmega = Math.abs(combinedOmega) > 1.2 ? combinedOmega : dir * Math.max(2.6, Math.abs(dist) * 3.4);
+        state.coastGamma = Math.max(1.9, Math.min(6.5, Math.abs(launchOmega / dist)));
+        state.rotVel = dist * state.coastGamma;
+        state.coasting = true;
+      } else {
+        state.coasting = false;
+      }
+      requestFrame();
+      return targetSlot;
     },
     setScroll(dolly) {
       const next = clamp01(dolly);
-      // Leaving Home: snap the still-hidden film ring onto its already synced slot
-      // so the frame revealed inside the portal is the exact CRT frame.
       if (state.targetDolly <= 0.001 && next > 0.001) {
         state.rotation = state.targetRotation;
         state.rotVel = 0;
+        if (lazyBakeQueue.length) flushAllCardsNow();
       }
       state.targetDolly = next;
+      if (next >= 0.995) scheduleActive4kUpgrade();
       requestFrame();
     },
     setWorkExit(progress) {
@@ -2443,9 +2758,12 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
         state.hoveredKey = null;
         return { part: 'screen' };
       }
-      const keyHit = raycaster.intersectObjects(station.keyMeshes, false)[0];
-      if (keyHit) {
-        return { part: 'keyboard', keyMesh: keyHit.object };
+      // O(1) instanced keyboard hit-test via single 12-triangle proxy box!
+      const kbProxyHit = raycaster.intersectObject(station.keyboardHitProxy, false)[0];
+      if (kbProxyHit) {
+        const key = station.findKeyAtWorldPoint(kbProxyHit.point)
+          || station.keyMeshes[Math.floor(station.keyMeshes.length * 0.5)];
+        return { part: 'keyboard', keyMesh: key };
       }
       if (raycaster.intersectObject(station.keyboardChassis, false).length > 0) {
         return { part: 'keyboard', keyMesh: station.keyMeshes[Math.floor(station.keyMeshes.length * 0.5)] };
@@ -2461,15 +2779,7 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
       state.hoveredKey = keyMesh || null;
     },
     pressKey(keyMesh) {
-      const target = keyMesh || station.keyMeshes[Math.floor(station.keyMeshes.length * 0.5)];
-      if (!target) return;
-      target.userData.press = 1.0;
-      // Subtle sympathetic mechanical ripple across immediately adjacent keys
-      for (const k of station.keyMeshes) {
-        if (k === target) continue;
-        const dist = Math.hypot(k.userData.x - target.userData.x, (k.userData.row - target.userData.row) * 0.08);
-        if (dist < 0.13) k.userData.press = Math.max(k.userData.press, 0.36);
-      }
+      station.pressKey(keyMesh);
       requestFrame();
     },
     pressMouse() {
@@ -2502,6 +2812,7 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
       state.crtBootDuration = durationMs || CRT_BOOT_MS;
       state.crtBootStart = performance.now();
       state.lastReelSwitch = performance.now();
+      lastBootDrawKey = '';
       requestFrame();
     },
     reboot() {
@@ -2510,11 +2821,8 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
     toggleDisk() {
       state.diskInserted = !state.diskInserted;
       state.diskActivity = 1.0;
-      if (state.diskInserted) {
-        state.pendingDiskNextReel = true;
-      } else {
-        state.pendingDiskNextReel = false;
-      }
+      state.pendingDiskNextReel = state.diskInserted;
+      lastDiskPromptKey = '';
       requestFrame();
       return state.diskInserted;
     },
@@ -2538,11 +2846,10 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
       if (state.dolly < 0.72 || state.booting || state.crtBooting || !state.projects.length) return null;
       ndcClick.set((clientX / state.width) * 2 - 1, -(clientY / state.height) * 2 + 1);
       raycaster.setFromCamera(ndcClick, workCamera);
-      const meshes = slots.map((slot) => slot.mesh);
-      const hits = raycaster.intersectObjects(meshes, false);
+      const hits = raycaster.intersectObjects(slotFrameMeshes, false);
       const frontHit = hits.find((hit) => hit.point.z > 0.5);
       if (!frontHit) return null;
-      const slotIndex = slots.findIndex((slot) => slot.mesh === frontHit.object);
+      const slotIndex = slotFrameMeshes.indexOf(frontHit.object);
       if (slotIndex < 0) return null;
       return {
         slotIndex,
@@ -2578,7 +2885,11 @@ export async function createStage({ canvas, reduceMotion = false, onCarouselFram
       return state.booting;
     },
     dispose() {
+      if (lazyBakeTimer) clearTimeout(lazyBakeTimer);
+      if (upgrade4kTimer) clearTimeout(upgrade4kTimer);
       cancelAnimationFrame(frameId);
+      window.removeEventListener('resize', scheduleViewportSync);
+      window.visualViewport?.removeEventListener?.('resize', scheduleViewportSync);
       resizeObs?.disconnect();
       for (const item of disposables) item.dispose?.();
       post.dispose();

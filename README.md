@@ -18,10 +18,10 @@ Open <http://localhost:4173/>. Three live 3D scenes require an HTTP origin; open
 
 ## What the page contains
 
-- **Home**: a procedurally modelled Macintosh 128K, M0110 keyboard, M0100 mouse and 3.5-inch floppy drive. The power switch collapses the CRT into a bright line the way the 1984 machine did, and the drive ejects a floppy labelled with the tiger-and-王 crest. Clicking the screen, keyboard or mouse dollies the camera into the glass at the same pace as the wheel. The darkroom background and floor mist share one smoke field and pour out from under the machine; the headline and welcome line dissolve into warm cloud together.
+- **Home**: a procedurally modelled Macintosh 128K, M0110 keyboard, M0100 mouse and 3.5-inch floppy drive. The power switch collapses the CRT into a bright line the way the 1984 machine did, and the drive ejects a floppy labelled with the tiger-and-王 crest. Clicking the screen, keyboard or mouse dollies the camera into the glass and can be stopped or reversed at any point via wheel, touch, click, scrollbar or `Escape`. The darkroom background and floor mist share one smoke field and pour out from under the machine; the headline and welcome line dissolve into warm cloud together.
 - **Work**: ten projects on a 35mm film ring, eight open-source repositories and two photonics papers, each with a live frame matching the active quality tier. Switch with drag, horizontal wheel, arrow keys or the dots; clicking a frame opens the project. The CRT on Home and the film ring share the same active project.
 - **About**: five cotton sheets stacked on a black bookcloth board, indigo, gold, copper, vermilion and ivory from bottom to top. The ivory sheet carries the text, and the steel-spring titanium clamp on the spine holds the stack, with a small rotated tiger-and-王 crest inlaid in brushed steel. Clicking the dossier envelope releases the wax seal, swings the flap open and continues into the Résumé.
-- **Contact**: the lower leaf of the same portfolio, with a titanium nameplate hung from the spine clamp on a braided cord. Drag the face to move it or tilt it, click or flick to flip it, drag the metal rim to turn it slowly, or pull the cord itself. Hovering the four footer links lights the matching channel on the plaque.
+- **Contact**: the lower leaf of the same portfolio, with a titanium nameplate hung from the spine clamp on a braided cord. Drag the face to move it or tilt it, click or flick to flip it, drag the metal rim to inspect its sides or flick the bezel for a free multi-turn deceleration spin, or pull the cord itself. Hovering the four footer links lights the matching channel on the plaque.
 - **Language and quality**: with no saved choice, the page picks Chinese for `CN`, `HK`, `TW`, `MO` IP locations and English elsewhere, falling back to browser language if the lookup fails; the top-right toggle saves your choice. The page also selects 4K, 2K or 1080p automatically from device, GPU, CPU cores and memory (1080p minimum) and accepts `?quality=4k|2k|1080p`. Phones and tablets load the About and Contact scenes only as they approach them. Chinese serif text uses a bundled LXGW Neo ZhiSong subset and Chinese machine prompts on the boot screen, ejected-floppy notice and plaque OLED display use a bundled Sarasa Mono SC subset, so phones, tablets and desktops show identical glyphs.
 - **Accessibility**: without WebGL the page falls back to a readable document; `prefers-reduced-motion` skips the boot sequence and continuous motion; both languages switch at any time.
 
@@ -37,6 +37,7 @@ Open <http://localhost:4173/>. Three live 3D scenes require an HTTP origin; open
 | `scene/post.mjs` | Bloom, screen-space blend, barrel vignette, dispersion and grain |
 | `scene/cards.mjs` | Live frames for the ten projects |
 | `scene/quality.mjs` | Shared 4K / 2K / 1080p quality profiles and device selection |
+| `scene/gpu-utils.mjs` | Shared periodic noise LUT, IGN dithering GLSL and static BufferGeometry batching |
 | `scene/textures.mjs`, `scene/type.mjs`, `scene/timeline.mjs` | Marble and inlay textures, canvas typography, easing math |
 | `scene/paper-envelope.mjs` | 3D dossier envelope, wax seal, letter unfold, full-screen ink handoff |
 | `scene/metal-plaque.mjs` | Titanium nameplate, bail, braided cord, rim-drag rotation, recessed display |
@@ -63,7 +64,7 @@ Tests cover the brand crest and favicon, release version consistency, Macintosh 
 
 ## Version
 
-The current release is 0.1.1. See [CHANGELOG.md](CHANGELOG.md) for what changed.
+The current release is 0.1.2. See [CHANGELOG.md](CHANGELOG.md) for what changed.
 
 ## Licence
 

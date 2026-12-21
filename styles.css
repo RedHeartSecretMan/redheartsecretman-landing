@@ -168,6 +168,7 @@ html.landing-footer body.reveal-ready [data-reveal] { opacity: 1; transform: non
   gap: 20px;
   height: var(--header);
   padding-inline: var(--gutter);
+  contain: layout style;
   background: linear-gradient(180deg, rgba(8, 7, 11, 0.52) 0%, rgba(8, 7, 11, 0.22) 72%, rgba(8, 7, 11, 0.04) 100%);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
@@ -175,8 +176,7 @@ html.landing-footer body.reveal-ready [data-reveal] { opacity: 1; transform: non
     opacity 0.9s cubic-bezier(0.16, 1, 0.3, 1),
     transform 0.9s cubic-bezier(0.16, 1, 0.3, 1),
     background 0.35s ease,
-    color 0.35s ease,
-    backdrop-filter 0.35s ease;
+    color 0.35s ease;
 }
 .site-header::after {
   content: '';
@@ -362,9 +362,9 @@ body[data-language='zh'] .hero-copy h1 { letter-spacing: 0.01em; line-height: 1.
   align-items: center;
   gap: 18px;
   pointer-events: none;
-  opacity: calc(1 - var(--dolly, 0) * 3.1);
-  transform: translate3d(calc(var(--dolly, 0) * -28vw), 0, 0);
-  transition: opacity 0.14s linear;
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  will-change: opacity, transform;
 }
 body.booting .hero-cue { opacity: 0; }
 .hero-note {
@@ -399,8 +399,8 @@ body.booting .hero-cue { opacity: 0; }
   touch-action: pan-y;
   cursor: grab;
   pointer-events: auto;
-  opacity: calc(var(--work-ui, 0) * var(--cover, 1) * clamp(0, 1 - var(--crt-boot, 0) * 3, 1));
-  transition: opacity 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  opacity: 0;
+  will-change: opacity;
 }
 body:not(.in-work) .project-carousel {
   pointer-events: none;
@@ -424,8 +424,8 @@ body:not(.in-work) .project-carousel {
   height: clamp(104px, 14vh, 146px);
   overflow: visible;
   pointer-events: none;
-  transform: translate3d(0, calc((1 - var(--work-ui, 0)) * 16px), 0);
-  transition: transform 0.36s cubic-bezier(0.16, 1, 0.3, 1);
+  transform: translate3d(0, 16px, 0);
+  will-change: transform;
 }
 .work-slide-header {
   position: absolute;
@@ -504,8 +504,8 @@ body:not(.in-work) .project-carousel {
   display: flex;
   align-items: center;
   justify-content: center;
-  transform: translate3d(0, calc((1 - var(--work-ui, 0)) * 12px), 0);
-  transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  transform: translate3d(0, 12px, 0);
+  will-change: transform;
 }
 
 .carousel-dots {
@@ -590,13 +590,12 @@ body.reveal-ready [data-reveal].is-visible {
     inset 0 1px 0 rgba(255, 250, 244, 0.14),
     inset 1px 0 0 rgba(255, 250, 244, 0.05),
     inset -1px 0 0 rgba(255, 250, 244, 0.05),
-    0 -36px 90px rgba(0, 0, 0, 0.82);
+    0 -20px 44px rgba(0, 0, 0, 0.78);
 }
-/* Pure GPU-compositor scale reveal (ZERO per-frame layout/paint during Work -> About!) */
+/* Pure GPU-compositor translate reveal (direct non-inherited transform driven by JS: ZERO custom-property cascade or tile re-raster!) */
 body.webgl-ready .paper {
   z-index: 13;
-  transform-origin: center top;
-  transform: scale(calc(0.93 + var(--about-enter, 1) * 0.07)) translateZ(0);
+  transform: translate3d(0, 40px, 0);
   will-change: transform;
   contain: layout style;
 }
@@ -836,6 +835,10 @@ body[data-language='zh'] .chapter-title {
 .dossier-coupon.is-opening {
   pointer-events: none;
 }
+html.landing-footer .dossier-coupon,
+body.envelope-3d-ready .dossier-coupon {
+  min-height: clamp(255px, 28vw, 336px);
+}
 
 .envelope-3d-canvas {
   display: none;
@@ -847,14 +850,24 @@ html.landing-footer .envelope-3d-canvas,
 body.envelope-3d-ready .envelope-3d-canvas {
   display: block;
 }
+.envelope-3d-canvas.is-viewport-stage {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 14;
+  pointer-events: none;
+  transition: opacity 0.92s cubic-bezier(0.16, 1, 0.3, 1);
+}
 .envelope-3d-canvas.is-fullscreen-stage {
   position: fixed;
   inset: 0;
-  width: 100vw;
-  height: 100vh;
-  height: 100svh;
+  width: 100%;
+  height: 100%;
   z-index: 96;
   pointer-events: none;
+  opacity: 1 !important;
+  transition: none;
 }
 
 /* Semantic archival fallback card when WebGL is unavailable; visually hidden once 3D WebGL is active */
@@ -916,19 +929,24 @@ body.envelope-3d-ready .envelope-fallback {
 /* position: static avoids Chromium's fixed stacking-context trap so children interleave cleanly at z-index 95 / 96 / 97! */
 .dossier-theater {
   position: static;
-  display: none;
+  visibility: hidden;
+  pointer-events: none;
 }
 .dossier-theater.is-active {
-  display: block;
+  visibility: visible;
 }
 .theater-backdrop {
   position: fixed;
   inset: 0;
   z-index: 95;
-  background: rgba(240, 233, 219, 0.68);
+  /* Pure GPU alpha-composited warm archival paper veil (zero fullscreen 2880px/4K live backdrop-filter blur stall!) */
+  background: radial-gradient(ellipse at 50% 48%, rgba(244, 238, 226, 0.86) 0%, rgba(232, 222, 204, 0.94) 68%, rgba(212, 198, 178, 0.97) 100%);
   opacity: 0;
+  pointer-events: none;
+  will-change: opacity;
+}
+.dossier-theater.is-active .theater-backdrop {
   pointer-events: auto;
-  will-change: opacity, backdrop-filter;
 }
 
 /* Feathered radial watercolor diffusion blooming organically above the diving 3D letter (z-index 97 > 96!) */
@@ -1578,6 +1596,8 @@ body:not(.webgl-ready) .project-copy > p { margin-top: 16px; }
   .work-slide-title { font-size: clamp(32px, 9.2vw, 44px); }
   .contact h2 { font-size: clamp(32px, 8.6vw, 42px); }
   .envelope-3d-canvas { height: 260px; }
+  html.landing-footer .dossier-coupon,
+  body.envelope-3d-ready .dossier-coupon { min-height: 260px; }
   html.landing-footer .metal-plaque-frame,
   body.metal-3d-ready .metal-plaque-frame { height: 245px; }
   .contact-ledger { grid-template-columns: 1fr; gap: 20px; }

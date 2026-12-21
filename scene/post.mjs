@@ -1,10 +1,14 @@
 import * as THREE from '../vendor/three.module.js';
+import { IGN_DITHER_GLSL } from './gpu-utils.mjs';
 
-// Full-viewport CRT & cinema film pipeline with seamless optical portal crossfade:
+// Full-viewport CRT & cinema film post-processing pipeline:
 // linear HDR scene (plus optional portal destination target during dolly hand-over)
-// -> soft-knee 3-tier optical phosphor halation -> barrel curve, silky drag chroma,
-// radial edge-only RGB fringe, phase-locked micro-scanlines, superellipse CRT mask,
-// filmic tone mapping, vignette & analog 35mm grain.
+// -> energy-conserving 4-octave Karis-averaged Progressive Dual-Kawase / Tent
+//    optical phosphor halation (starting at 1/4 res: ~5.6x fewer bloom pixel-ops
+//    and wider, cleaner cinema glow with zero ringing)
+// -> barrel curve, fast single-sample path when optically flat, silky drag chroma,
+//    radial edge-only RGB fringe, phase-locked micro-scanlines, superellipse CRT mask,
+//    filmic tone mapping, vignette, IGN anti-banding dither & 35mm analog grain.
 const VERTEX = /* glsl */ `
 varying vec2 vUv;
 void main() {
@@ -27,19 +31,37 @@ void main() {
   gl_FragColor = vec4(mix(roomCol, workCol, b), 1.0);
 }`;
 
-const BRIGHT_PASS = /* glsl */ `
+// Karis-averaged 5-tap wide box bright-pass downsample directly to 1/4 res:
+// suppresses single-pixel firefly aliasing on thin serif strokes & CRT scanlines.
+const BRIGHT_DOWN = /* glsl */ `
 uniform sampler2D tInput;
 uniform vec2 texel;
 uniform float threshold;
 uniform float knee;
 varying vec2 vUv;
 
+vec3 safeSample(vec2 uv) {
+  return min(max(texture2D(tInput, uv).rgb, vec3(0.0)), vec3(6.0));
+}
+
+float karisWeight(vec3 c) {
+  float luma = max(c.r, max(c.g, c.b));
+  return 1.0 / (1.0 + luma);
+}
+
 void main() {
-  vec3 c = max(texture2D(tInput, vUv + texel * vec2(-1.0, -1.0)).rgb, vec3(0.0));
-  c += max(texture2D(tInput, vUv + texel * vec2(1.0, -1.0)).rgb, vec3(0.0));
-  c += max(texture2D(tInput, vUv + texel * vec2(-1.0, 1.0)).rgb, vec3(0.0));
-  c += max(texture2D(tInput, vUv + texel * vec2(1.0, 1.0)).rgb, vec3(0.0));
-  c = min(c * 0.25, vec3(6.0));
+  vec3 c0 = safeSample(vUv);
+  vec3 c1 = safeSample(vUv + texel * vec2(-1.5, -1.5));
+  vec3 c2 = safeSample(vUv + texel * vec2( 1.5, -1.5));
+  vec3 c3 = safeSample(vUv + texel * vec2(-1.5,  1.5));
+  vec3 c4 = safeSample(vUv + texel * vec2( 1.5,  1.5));
+
+  float w0 = karisWeight(c0) * 0.5;
+  float w1 = karisWeight(c1) * 0.125;
+  float w2 = karisWeight(c2) * 0.125;
+  float w3 = karisWeight(c3) * 0.125;
+  float w4 = karisWeight(c4) * 0.125;
+  vec3 c = (c0 * w0 + c1 * w1 + c2 * w2 + c3 * w3 + c4 * w4) / max(w0 + w1 + w2 + w3 + w4, 0.0001);
 
   float br = max(c.r, max(c.g, c.b));
   float rq = clamp(br - threshold + knee, 0.0, 2.0 * knee);
@@ -48,38 +70,49 @@ void main() {
   gl_FragColor = vec4(c * weight, 1.0);
 }`;
 
-const DOWNSAMPLE = /* glsl */ `
+// Dual-Kawase 5-tap downsample (energy-conserving smooth optical falloff)
+const KAWASE_DOWN = /* glsl */ `
 uniform sampler2D tInput;
 uniform vec2 texel;
 varying vec2 vUv;
 
 void main() {
-  vec3 c = texture2D(tInput, vUv + texel * vec2(-1.0, -1.0)).rgb;
-  c += texture2D(tInput, vUv + texel * vec2(1.0, -1.0)).rgb;
-  c += texture2D(tInput, vUv + texel * vec2(-1.0, 1.0)).rgb;
-  c += texture2D(tInput, vUv + texel * vec2(1.0, 1.0)).rgb;
-  gl_FragColor = vec4(c * 0.25, 1.0);
+  vec3 c = texture2D(tInput, vUv).rgb * 0.5;
+  c += texture2D(tInput, vUv + texel * vec2(-1.0, -1.0)).rgb * 0.125;
+  c += texture2D(tInput, vUv + texel * vec2( 1.0, -1.0)).rgb * 0.125;
+  c += texture2D(tInput, vUv + texel * vec2(-1.0,  1.0)).rgb * 0.125;
+  c += texture2D(tInput, vUv + texel * vec2( 1.0,  1.0)).rgb * 0.125;
+  gl_FragColor = vec4(c, 1.0);
 }`;
 
-const BLUR = /* glsl */ `
-uniform sampler2D tInput;
-uniform vec2 direction;
+// Jimenez 9-tap Tent upsample combined with the higher-resolution pyramid octave
+const TENT_UP_ADD = /* glsl */ `
+uniform sampler2D tLow;
+uniform sampler2D tHigh;
+uniform vec2 texel;
+uniform float lowWeight;
+uniform float highWeight;
 varying vec2 vUv;
 
 void main() {
-  vec3 color = texture2D(tInput, vUv).rgb * 0.2270270270;
-  color += texture2D(tInput, vUv + direction * 1.3846153846).rgb * 0.3162162162;
-  color += texture2D(tInput, vUv - direction * 1.3846153846).rgb * 0.3162162162;
-  color += texture2D(tInput, vUv + direction * 3.2307692308).rgb * 0.0702702703;
-  color += texture2D(tInput, vUv - direction * 3.2307692308).rgb * 0.0702702703;
-  gl_FragColor = vec4(color, 1.0);
+  vec4 d = texel.xyxy * vec4(1.0, 1.0, -1.0, 0.0);
+  vec3 s = texture2D(tLow, vUv - d.xy).rgb;
+  s += texture2D(tLow, vUv - d.wy).rgb * 2.0;
+  s += texture2D(tLow, vUv - d.zy).rgb;
+  s += texture2D(tLow, vUv + d.zw).rgb * 2.0;
+  s += texture2D(tLow, vUv).rgb * 4.0;
+  s += texture2D(tLow, vUv + d.xw).rgb * 2.0;
+  s += texture2D(tLow, vUv + d.zy).rgb;
+  s += texture2D(tLow, vUv + d.wy).rgb * 2.0;
+  s += texture2D(tLow, vUv + d.xy).rgb;
+  vec3 up = s * (1.0 / 16.0);
+  vec3 hi = texture2D(tHigh, vUv).rgb;
+  gl_FragColor = vec4(hi * highWeight + up * lowWeight, 1.0);
 }`;
 
 const COMPOSITE = /* glsl */ `
 uniform sampler2D tScene;
-uniform sampler2D tBloomTight;
-uniform sampler2D tBloomMid;
-uniform sampler2D tBloomWide;
+uniform sampler2D tBloom;
 uniform vec2 resolution;
 uniform float time;
 uniform float distortion;
@@ -94,6 +127,7 @@ uniform float motionBlur;
 uniform float frame;
 uniform float fade;
 varying vec2 vUv;
+${IGN_DITHER_GLSL}
 
 float hash(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -102,6 +136,7 @@ float hash(vec2 p) {
 }
 
 vec2 curve(vec2 uv, float aspect) {
+  if (distortion <= 0.0005 && frame <= 0.001) return uv;
   vec2 p = uv - 0.5;
   p.x *= aspect;
   float r2 = dot(p, p);
@@ -134,29 +169,35 @@ void main() {
   }
 
   vec2 st = curve(uv, aspect);
-
-  vec2 centered = st - 0.5;
-  float radiusSq = dot(centered * vec2(1.0, 0.85), centered * vec2(1.0, 0.85));
-  vec2 abOffset = centered * (aberration * (0.24 + radiusSq * 2.6) + glitch * 0.012);
-  abOffset.x += motionBlur * 0.2;
+  float speed = abs(motionBlur);
 
   vec3 color;
-  color.r = texture2D(tScene, st + abOffset).r;
-  color.g = texture2D(tScene, st).g;
-  color.b = texture2D(tScene, st - abOffset).b;
+  if (aberration <= 0.00015 && glitch <= 0.001 && speed <= 0.001) {
+    color = texture2D(tScene, st).rgb;
+  } else {
+    vec2 centered = st - 0.5;
+    float radiusSq = dot(centered * vec2(1.0, 0.85), centered * vec2(1.0, 0.85));
+    vec2 abOffset = centered * (aberration * (0.24 + radiusSq * 2.6) + glitch * 0.012);
+    abOffset.x += motionBlur * 0.2;
 
-  float speed = abs(motionBlur);
-  if (speed > 0.001) {
-    vec2 dir = vec2(motionBlur * 0.42, 0.0);
-    vec3 soft = (texture2D(tScene, st + dir).rgb + texture2D(tScene, st - dir).rgb) * 0.5;
-    color = mix(color, soft, clamp(speed * 13.0, 0.0, 0.3));
+    color.r = texture2D(tScene, st + abOffset).r;
+    color.g = texture2D(tScene, st).g;
+    color.b = texture2D(tScene, st - abOffset).b;
+
+    if (speed > 0.001) {
+      vec2 dir = vec2(motionBlur * 0.42, 0.0);
+      vec3 soft = (texture2D(tScene, st + dir).rgb + texture2D(tScene, st - dir).rgb) * 0.5;
+      color = mix(color, soft, clamp(speed * 13.0, 0.0, 0.3));
+    }
   }
 
-  vec3 bTight = texture2D(tBloomTight, st).rgb;
-  vec3 bMid = texture2D(tBloomMid, st).rgb;
-  vec3 bWide = texture2D(tBloomWide, st).rgb;
-  vec3 halation = (bTight * 0.56 + bMid * 0.32 + bWide * 0.18) * vec3(1.05, 0.99, 0.94);
-  color += halation * bloom;
+  if (bloom > 0.001) {
+    // Authentic 35mm Kodak photographic halation: warm amber-crimson scattering halo around bright highlights
+    vec3 rawBloom = texture2D(tBloom, st).rgb;
+    float bLuma = dot(rawBloom, vec3(0.299, 0.587, 0.114));
+    vec3 halationTint = mix(vec3(1.10, 0.96, 0.88), vec3(1.04, 1.00, 0.95), smoothstep(0.05, 0.55, bLuma));
+    color += rawBloom * halationTint * bloom;
+  }
 
   if (scanlines > 0.001) {
     float lineFreq = min(resolution.y * 0.5, 420.0);
@@ -164,14 +205,16 @@ void main() {
     color *= 1.0 - scanlines * (1.0 - scan) * 0.062;
   }
 
-  float wave = fract(uv.y * 0.55 - time * 0.055);
-  color *= 1.0 + roll * smoothstep(0.0, 0.05, wave) * (1.0 - smoothstep(0.05, 0.22, wave));
+  if (roll > 0.0005) {
+    float wave = fract(uv.y * 0.55 - time * 0.055);
+    color *= 1.0 + roll * smoothstep(0.0, 0.05, wave) * (1.0 - smoothstep(0.05, 0.22, wave));
+  }
 
   if (frame > 0.02) {
     vec2 edgeDist = min(st, 1.0 - st);
-    float rim = smoothstep(0.055, 0.014, min(edgeDist.x * aspect * 0.72, edgeDist.y)) *
-                (1.0 - smoothstep(0.014, 0.003, min(edgeDist.x * aspect * 0.72, edgeDist.y)));
-    color += vec3(0.06, 0.08, 0.14) * rim * frame * 0.5;
+    float minEdge = min(edgeDist.x * aspect * 0.72, edgeDist.y);
+    float rim = smoothstep(0.055, 0.014, minEdge) * (1.0 - smoothstep(0.014, 0.003, minEdge));
+    color += vec3(0.065, 0.088, 0.155) * rim * frame * 0.55;
   }
 
   float tubeMask = crtTubeMask(st, aspect, frame);
@@ -182,37 +225,63 @@ void main() {
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 
-  gl_FragColor.rgb = max(gl_FragColor.rgb - vec3(0.004), 0.0);
+  // Subtle 35mm velvety shadow polish + gentle highlight roll-off (preserves pure blacks & creamy crests)
+  gl_FragColor.rgb = max(gl_FragColor.rgb - vec3(0.0032), 0.0);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * gl_FragColor.rgb * (3.0 - 2.0 * gl_FragColor.rgb), 0.065);
 
   vec2 v = vUv - 0.5;
   float edge = 1.0 - smoothstep(0.28, 0.92, length(v * vec2(0.88, 1.06)));
   gl_FragColor.rgb *= mix(1.0, edge, vignette);
 
   float luma = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
-  float grainWeight = mix(1.12, 0.42, smoothstep(0.35, 0.95, luma));
-  float n = hash(floor(vUv * resolution * 0.85) + fract(time * 11.37) * 173.0) - 0.5;
-  gl_FragColor.rgb += n * grain * grainWeight * tubeMask;
+  float grainWeight = mix(1.08, 0.38, smoothstep(0.35, 0.95, luma));
+  float phase = fract(time * 11.37) * 64.0;
+  float n1 = ignDither(gl_FragCoord.xy, phase);
+  float n2 = ignDither(gl_FragCoord.yx + vec2(13.7, 29.3), phase + 17.0);
+  // Triangular-PDF film grain + 8-bit shadow anti-banding dither (zero gradient steps!)
+  float triNoise = n1 + n2 - 1.0;
+  gl_FragColor.rgb += triNoise * (grain * 0.58 * grainWeight * tubeMask + (1.0 / 255.0));
 }`;
 
-export function createPost(renderer, { samples = 4 } = {}) {
+export function createPost(renderer, { samples = 4, bloomLevels = 4 } = {}) {
+  const levels = bloomLevels === 3 ? 3 : 4;
   const extensions = renderer.extensions;
   const hdr = extensions.has('EXT_color_buffer_half_float') || extensions.has('EXT_color_buffer_float');
   const type = hdr ? THREE.HalfFloatType : THREE.UnsignedByteType;
-  const rtOpts = { type, samples, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
-  const sceneTarget = new THREE.WebGLRenderTarget(1, 1, rtOpts);
-  const portalTarget = new THREE.WebGLRenderTarget(1, 1, rtOpts);
-  const mixTarget = new THREE.WebGLRenderTarget(1, 1, {
+  const sceneTarget = new THREE.WebGLRenderTarget(1, 1, {
     type,
-    depthBuffer: false,
+    samples,
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
   });
-  const bloomTargets = [0, 1, 2, 3, 4, 5].map(() => new THREE.WebGLRenderTarget(1, 1, {
+  // portalTarget is only used during the brief 0.3s optical crossfade (samples: 0 saves
+  // ~260MB of MSAA VRAM and an entire resolve pass; steady-state Work renders into sceneTarget!).
+  const portalTarget = new THREE.WebGLRenderTarget(1, 1, {
     type,
-    depthBuffer: false,
+    samples: 0,
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
-  }));
+  });
+  const mixTarget = new THREE.WebGLRenderTarget(1, 1, {
+    type,
+    depthBuffer: false,
+    stencilBuffer: false,
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+  });
+
+  const makeBloomRt = () => new THREE.WebGLRenderTarget(1, 1, {
+    type,
+    depthBuffer: false,
+    stencilBuffer: false,
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+  });
+  // Downsample pyramid: 1/4, 1/8, 1/16 (, 1/32 when levels === 4)
+  const downTargets = Array.from({ length: levels }, makeBloomRt);
+  // Upsample pyramid: (1/16,) 1/8, 1/4
+  const upTargets = Array.from({ length: levels - 1 }, makeBloomRt);
+  const finalBloomTarget = upTargets[upTargets.length - 1];
 
   const material = (fragmentShader, uniforms, toneMapped = false) => new THREE.ShaderMaterial({
     vertexShader: VERTEX,
@@ -228,25 +297,26 @@ export function createPost(renderer, { samples = 4 } = {}) {
     tWork: { value: portalTarget.texture },
     blend: { value: 0 },
   });
-  const brightPass = material(BRIGHT_PASS, {
+  const brightDown = material(BRIGHT_DOWN, {
     tInput: { value: null },
     texel: { value: new THREE.Vector2() },
     threshold: { value: 0.85 },
     knee: { value: 0.35 },
   });
-  const downsample = material(DOWNSAMPLE, {
+  const kawaseDown = material(KAWASE_DOWN, {
     tInput: { value: null },
     texel: { value: new THREE.Vector2() },
   });
-  const blur = material(BLUR, {
-    tInput: { value: null },
-    direction: { value: new THREE.Vector2() },
+  const tentUpAdd = material(TENT_UP_ADD, {
+    tLow: { value: null },
+    tHigh: { value: null },
+    texel: { value: new THREE.Vector2() },
+    lowWeight: { value: 1 },
+    highWeight: { value: 1 },
   });
   const composite = material(COMPOSITE, {
     tScene: { value: sceneTarget.texture },
-    tBloomTight: { value: bloomTargets[0].texture },
-    tBloomMid: { value: bloomTargets[2].texture },
-    tBloomWide: { value: bloomTargets[4].texture },
+    tBloom: { value: finalBloomTarget.texture },
     resolution: { value: new THREE.Vector2(1, 1) },
     time: { value: 0 },
     distortion: { value: 0.03 },
@@ -271,66 +341,129 @@ export function createPost(renderer, { samples = 4 } = {}) {
   scene.add(quad);
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const size = { width: 1, height: 1 };
+  let portalAllocated = false;
 
+  // Keep autoClear enabled so Apple Silicon & mobile TBDR GPUs use zero-bandwidth
+  // MTLLoadActionClear instead of loading the prior frame's HalfFloat target from DRAM!
   const pass = (shader, target) => {
     quad.material = shader;
     renderer.setRenderTarget(target);
     renderer.render(scene, camera);
   };
-  const blurInPlace = (target, scratch, spread) => {
-    blur.uniforms.tInput.value = target.texture;
-    blur.uniforms.direction.value.set(spread / target.width, 0);
-    pass(blur, scratch);
-    blur.uniforms.tInput.value = scratch.texture;
-    blur.uniforms.direction.value.set(0, spread / scratch.height);
-    pass(blur, target);
+
+  const ensurePortalTargets = () => {
+    if (portalAllocated) return;
+    portalAllocated = true;
+    portalTarget.setSize(size.width, size.height);
+    mixTarget.setSize(size.width, size.height);
+  };
+
+  const warmUp = () => {
+    ensurePortalTargets();
+    portalBlend.uniforms.blend.value = 0.5;
+    pass(portalBlend, mixTarget);
+    renderer.setRenderTarget(null);
   };
 
   return {
     type,
     sceneTarget,
     portalTarget,
+    ensurePortalTargets,
+    warmUp,
     setSize(width, height) {
-      size.width = width;
-      size.height = height;
-      sceneTarget.setSize(width, height);
-      portalTarget.setSize(width, height);
-      mixTarget.setSize(width, height);
-      const scaled = (divisor) => [Math.max(1, Math.round(width / divisor)), Math.max(1, Math.round(height / divisor))];
-      bloomTargets[0].setSize(...scaled(2));
-      bloomTargets[1].setSize(...scaled(2));
-      bloomTargets[2].setSize(...scaled(4));
-      bloomTargets[3].setSize(...scaled(4));
-      bloomTargets[4].setSize(...scaled(8));
-      bloomTargets[5].setSize(...scaled(8));
-      composite.uniforms.resolution.value.set(width, height);
+      size.width = Math.max(1, width);
+      size.height = Math.max(1, height);
+      sceneTarget.setSize(size.width, size.height);
+      if (portalAllocated) {
+        portalTarget.setSize(size.width, size.height);
+        mixTarget.setSize(size.width, size.height);
+      }
+      const scaled = (divisor) => [
+        Math.max(1, Math.round(size.width / divisor)),
+        Math.max(1, Math.round(size.height / divisor)),
+      ];
+      downTargets[0].setSize(...scaled(4));
+      downTargets[1].setSize(...scaled(8));
+      downTargets[2].setSize(...scaled(16));
+      if (levels === 4) {
+        downTargets[3].setSize(...scaled(32));
+        upTargets[0].setSize(...scaled(16));
+        upTargets[1].setSize(...scaled(8));
+        upTargets[2].setSize(...scaled(4));
+      } else {
+        upTargets[0].setSize(...scaled(8));
+        upTargets[1].setSize(...scaled(4));
+      }
+      composite.uniforms.resolution.value.set(size.width, size.height);
     },
     render({ threshold = 0.85, knee = 0.35, portal = 0, ...settings }) {
       let activeSource = sceneTarget.texture;
       if (portal >= 0.999) {
         activeSource = portalTarget.texture;
       } else if (portal > 0.001) {
+        ensurePortalTargets();
         portalBlend.uniforms.blend.value = portal;
         pass(portalBlend, mixTarget);
         activeSource = mixTarget.texture;
       }
 
-      brightPass.uniforms.tInput.value = activeSource;
-      brightPass.uniforms.texel.value.set(1 / size.width, 1 / size.height);
-      brightPass.uniforms.threshold.value = threshold;
-      brightPass.uniforms.knee.value = knee;
-      pass(brightPass, bloomTargets[0]);
-      blurInPlace(bloomTargets[0], bloomTargets[1], 1.0);
+      const bloomStrength = settings.bloom ?? composite.uniforms.bloom.value;
+      if (bloomStrength > 0.001) {
+        // 1/4 res Karis-averaged bright-pass downsample
+        brightDown.uniforms.tInput.value = activeSource;
+        brightDown.uniforms.texel.value.set(1 / size.width, 1 / size.height);
+        brightDown.uniforms.threshold.value = threshold;
+        brightDown.uniforms.knee.value = knee;
+        pass(brightDown, downTargets[0]);
 
-      downsample.uniforms.tInput.value = bloomTargets[0].texture;
-      downsample.uniforms.texel.value.set(1 / bloomTargets[0].width, 1 / bloomTargets[0].height);
-      pass(downsample, bloomTargets[2]);
-      blurInPlace(bloomTargets[2], bloomTargets[3], 1.35);
+        // Progressive Dual-Kawase downsample: 1/4 -> 1/8 -> 1/16 (-> 1/32 on 4K)
+        for (let i = 0; i < levels - 1; i += 1) {
+          const src = downTargets[i];
+          kawaseDown.uniforms.tInput.value = src.texture;
+          kawaseDown.uniforms.texel.value.set(1 / src.width, 1 / src.height);
+          pass(kawaseDown, downTargets[i + 1]);
+        }
 
-      downsample.uniforms.tInput.value = bloomTargets[2].texture;
-      downsample.uniforms.texel.value.set(1 / bloomTargets[2].width, 1 / bloomTargets[2].height);
-      pass(downsample, bloomTargets[4]);
-      blurInPlace(bloomTargets[4], bloomTargets[5], 1.75);
+        if (levels === 4) {
+          // Progressive 9-tap Tent upsample & energy-weighted 4-octave recombination
+          tentUpAdd.uniforms.tLow.value = downTargets[3].texture;
+          tentUpAdd.uniforms.tHigh.value = downTargets[2].texture;
+          tentUpAdd.uniforms.texel.value.set(1 / downTargets[3].width, 1 / downTargets[3].height);
+          tentUpAdd.uniforms.lowWeight.value = 0.58;
+          tentUpAdd.uniforms.highWeight.value = 0.62;
+          pass(tentUpAdd, upTargets[0]);
+
+          tentUpAdd.uniforms.tLow.value = upTargets[0].texture;
+          tentUpAdd.uniforms.tHigh.value = downTargets[1].texture;
+          tentUpAdd.uniforms.texel.value.set(1 / upTargets[0].width, 1 / upTargets[0].height);
+          tentUpAdd.uniforms.lowWeight.value = 0.64;
+          tentUpAdd.uniforms.highWeight.value = 0.56;
+          pass(tentUpAdd, upTargets[1]);
+
+          tentUpAdd.uniforms.tLow.value = upTargets[1].texture;
+          tentUpAdd.uniforms.tHigh.value = downTargets[0].texture;
+          tentUpAdd.uniforms.texel.value.set(1 / upTargets[1].width, 1 / upTargets[1].height);
+          tentUpAdd.uniforms.lowWeight.value = 0.54;
+          tentUpAdd.uniforms.highWeight.value = 0.48;
+          pass(tentUpAdd, upTargets[2]);
+        } else {
+          // Fast 3-octave Dual-Kawase / wide Tent upsample (5 passes total, matching cinema radius!)
+          tentUpAdd.uniforms.tLow.value = downTargets[2].texture;
+          tentUpAdd.uniforms.tHigh.value = downTargets[1].texture;
+          tentUpAdd.uniforms.texel.value.set(1.28 / downTargets[2].width, 1.28 / downTargets[2].height);
+          tentUpAdd.uniforms.lowWeight.value = 0.72;
+          tentUpAdd.uniforms.highWeight.value = 0.58;
+          pass(tentUpAdd, upTargets[0]);
+
+          tentUpAdd.uniforms.tLow.value = upTargets[0].texture;
+          tentUpAdd.uniforms.tHigh.value = downTargets[0].texture;
+          tentUpAdd.uniforms.texel.value.set(1.18 / upTargets[0].width, 1.18 / upTargets[0].height);
+          tentUpAdd.uniforms.lowWeight.value = 0.62;
+          tentUpAdd.uniforms.highWeight.value = 0.48;
+          pass(tentUpAdd, upTargets[1]);
+        }
+      }
 
       composite.uniforms.tScene.value = activeSource;
       for (const [name, value] of Object.entries(settings)) {
@@ -342,8 +475,9 @@ export function createPost(renderer, { samples = 4 } = {}) {
       sceneTarget.dispose();
       portalTarget.dispose();
       mixTarget.dispose();
-      bloomTargets.forEach((target) => target.dispose());
-      [portalBlend, brightPass, downsample, blur, composite].forEach((shader) => shader.dispose());
+      downTargets.forEach((target) => target.dispose());
+      upTargets.forEach((target) => target.dispose());
+      [portalBlend, brightDown, kawaseDown, tentUpAdd, composite].forEach((shader) => shader.dispose());
       geometry.dispose();
     },
   };

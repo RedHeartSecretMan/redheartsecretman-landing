@@ -24,6 +24,9 @@ const DEFAULTS = {
   quadraticDrag: 0.055,
   handStiffness: 900,
   handDamping: 60,
+  handMaxAccel: 460,
+  maxRopeSpeed: 24,
+  maxPlaqueSpeed: 18,
   grabStiffness: 0.06,
   grabSpread: 0.45,
   grabSpreadOuter: 0.16,
@@ -282,8 +285,16 @@ export function createPlaqueCord(options = {}) {
         ax -= cfg.linearDrag * velX[i] + cfg.quadraticDrag * speed * velX[i];
         ay -= cfg.linearDrag * velY[i] + cfg.quadraticDrag * speed * velY[i];
         if (dragKind === 'plaque' && i === bail) {
-          ax += (plaqueTargetX - posX[i]) * cfg.handStiffness - velX[i] * cfg.handDamping;
-          ay += (plaqueTargetY - posY[i]) * cfg.handStiffness - velY[i] * cfg.handDamping;
+          let hax = (plaqueTargetX - posX[i]) * cfg.handStiffness - velX[i] * cfg.handDamping;
+          let hay = (plaqueTargetY - posY[i]) * cfg.handStiffness - velY[i] * cfg.handDamping;
+          const hMag = Math.hypot(hax, hay);
+          if (hMag > cfg.handMaxAccel) {
+            const s = cfg.handMaxAccel / hMag;
+            hax *= s;
+            hay *= s;
+          }
+          ax += hax;
+          ay += hay;
         }
         velX[i] += ax * h;
         velY[i] += ay * h;
@@ -374,8 +385,18 @@ export function createPlaqueCord(options = {}) {
       }
 
       for (let i = 1; i < nodeCount; i += 1) {
-        velX[i] = (posX[i] - oldX[i]) / h;
-        velY[i] = (posY[i] - oldY[i]) / h;
+        let vx = (posX[i] - oldX[i]) / h;
+        let vy = (posY[i] - oldY[i]) / h;
+        // Soft physical speed ceiling prevents 0.03-mass rope beads from kinking or exploding on rapid mouse whips
+        const maxSpd = i === bail ? cfg.maxPlaqueSpeed : cfg.maxRopeSpeed;
+        const spd = Math.hypot(vx, vy);
+        if (spd > maxSpd) {
+          const scale = maxSpd / spd;
+          vx *= scale;
+          vy *= scale;
+        }
+        velX[i] = vx;
+        velY[i] = vy;
       }
 
       if (hitX && velX[bail] * hitX > 0) {

@@ -218,7 +218,7 @@ test('mobile headlines keep silk motion while viewport changes settle smoothly',
   assert.match(stage, /state\.viewZoom = reduceMotion \? 1 : damp\(state\.viewZoom, 1, 9\.0, dt\)/);
   assert.match(stage, /pendingViewport = true;/);
   assert.match(stage, /applyCanvasSize\(\);/);
-  assert.match(stage, /applyRendererResolution\(\);/);
+  assert.doesNotMatch(stage, /renderScale\s*-\s*0\.08|slowFrameStreak/);
   assert.match(stage, /canvas\.getBoundingClientRect\(\)/);
   assert.match(stage, /new ResizeObserver/);
   assert.match(stage, /syncViewportNow\(\)/);
