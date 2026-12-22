@@ -207,6 +207,7 @@ test('ejected-floppy power-on boot and power-off collapse keep the insert-disk p
 test('mobile headlines keep silk motion while viewport changes settle smoothly', () => {
   const stage = read('scene/stage.mjs');
   assert.match(script, /readSilkSizeScale/);
+  assert.match(script, /node\?\.querySelector\?\.\('\.work-slide-title'\)/);
   assert.match(script, /Math\.min\(1, size \/ 58\)/);
   assert.match(script, /g\.sizeScale/);
   assert.match(script, /stableViewportHeight/);

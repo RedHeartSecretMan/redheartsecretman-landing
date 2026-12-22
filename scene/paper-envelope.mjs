@@ -361,7 +361,7 @@ function createWaxSealMaps() {
 }
 
 // Paint tack-sharp 2K+ letterpress envelope front addressing (bilingual, zero texture blur!)
-function createEnvelopeFrontTexture(copy, lang, maxAniso = 16, textureScale = 1) {
+function createEnvelopeFrontTexture(copy, lang, maxAniso = 16, textureScale = 1, compact = false) {
   const baseW = 2048;
   const baseH = 1220;
   const scale = 1.0 * textureScale; // crisp 2048x1220 (>2.8x oversampled on desktop) with fast upload
@@ -436,53 +436,89 @@ function createEnvelopeFrontTexture(copy, lang, maxAniso = 16, textureScale = 1)
   ctx.stroke();
 
   // Bottom-left crisp archival addressing block (unified letterpress serif!)
+  // Keep full 2048x1220 texture resolution on every device; on narrow phone viewports
+  // (compact === true) proportion type sizes and natural two-line wrapping so fine
+  // Songti / STIX strokes stay >26 physical OLED pixels tall with generous wax-seal clearance.
   const serif = lang === 'zh'
     ? SERIF
     : '"STIX Two Text", Georgia, serif';
 
+  const titleSize = compact
+    ? (lang === 'zh' ? 112 : 104)
+    : (lang === 'zh' ? 92 : 88);
+  const titleY = compact ? h - 372 : h - 332;
+  const noteSize = compact
+    ? (lang === 'zh' ? 64 : 56)
+    : (lang === 'zh' ? 48 : 44);
+  const fieldSize = compact
+    ? (lang === 'zh' ? 54 : 46)
+    : (lang === 'zh' ? 42 : 35);
+  const domainSize = compact ? 56 : 46;
+  const ruleY = compact ? h - 94 : h - 102;
+  const metaY = compact ? h - 118 : h - 124;
+
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = 'rgba(20, 14, 10, 0.98)';
-  ctx.font = lang === 'zh' ? `400 92px ${serif}` : `500 88px ${serif}`;
-  ctx.fillText(copy.title, 114, h - 332);
+  ctx.font = lang === 'zh' ? `400 ${titleSize}px ${serif}` : `500 ${titleSize}px ${serif}`;
+  ctx.fillText(copy.title, 114, titleY);
 
   ctx.fillStyle = 'rgba(24, 18, 13, 0.92)';
-  ctx.font = lang === 'zh' ? `400 48px ${serif}` : `400 44px ${serif}`;
+  ctx.font = `400 ${noteSize}px ${serif}`;
   const note = copy.note || '';
   const maxW = w - 228;
   let line1 = note;
   let line2 = '';
   if (ctx.measureText(note).width > maxW) {
-    const splitAt = lang === 'zh'
-      ? Math.floor(note.length * 0.56)
-      : note.lastIndexOf(' ', Math.floor(note.length * 0.58));
+    let splitAt = -1;
+    if (lang === 'zh') {
+      const target = note.length * 0.58;
+      let bestDist = Infinity;
+      for (let i = 6; i < note.length - 4; i += 1) {
+        const ch = note[i];
+        if (ch === '、' || ch === '，' || ch === '；') {
+          const left = note.slice(0, i + 1).trim();
+          const right = note.slice(i + 1).trim();
+          if (ctx.measureText(left).width <= maxW && ctx.measureText(right).width <= maxW) {
+            const dist = Math.abs((i + 1) - target);
+            if (dist < bestDist) {
+              bestDist = dist;
+              splitAt = i + 1;
+            }
+          }
+        }
+      }
+      if (splitAt < 0) splitAt = Math.floor(note.length * 0.56);
+    } else {
+      splitAt = note.lastIndexOf(' ', Math.floor(note.length * 0.58));
+    }
     if (splitAt > 8) {
       line1 = note.slice(0, splitAt).trim();
       line2 = note.slice(splitAt).trim();
     }
   }
   if (line2) {
-    ctx.fillText(line1, 114, h - 256);
-    ctx.fillText(line2, 114, h - 198);
+    ctx.fillText(line1, 114, compact ? h - 282 : h - 256);
+    ctx.fillText(line2, 114, compact ? h - 206 : h - 198);
   } else {
-    ctx.fillText(line1, 114, h - 232);
+    ctx.fillText(line1, 114, compact ? h - 242 : h - 232);
   }
 
   // Crisp horizontal ink baseline rule + destination domain
   ctx.strokeStyle = 'rgba(34, 27, 21, 0.34)';
-  ctx.lineWidth = 2.6;
+  ctx.lineWidth = compact ? 2.8 : 2.6;
   ctx.beginPath();
-  ctx.moveTo(114, h - 102);
-  ctx.lineTo(w - 114, h - 102);
+  ctx.moveTo(114, ruleY);
+  ctx.lineTo(w - 114, ruleY);
   ctx.stroke();
 
   ctx.fillStyle = 'rgba(28, 21, 15, 0.88)';
-  ctx.font = lang === 'zh' ? `400 42px ${serif}` : `500 35px ${serif}`;
-  ctx.fillText(lang === 'zh' ? copy.field : copy.field.toUpperCase(), 114, h - 124);
+  ctx.font = lang === 'zh' ? `400 ${fieldSize}px ${serif}` : `500 ${fieldSize}px ${serif}`;
+  ctx.fillText(lang === 'zh' ? copy.field : copy.field.toUpperCase(), 114, metaY);
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#8b1f15';
-  ctx.font = `italic 500 46px "STIX Two Text", Georgia, serif`;
-  ctx.fillText('me.redheartsecretman.top', w - 114, h - 124);
+  ctx.font = `italic 500 ${domainSize}px "STIX Two Text", Georgia, serif`;
+  ctx.fillText('me.redheartsecretman.top', w - 114, metaY);
   ctx.textAlign = 'left';
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -735,7 +771,19 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
     gpuRenderer: gpuRendererFromGL(renderer.getContext()),
   });
   if (canvas?.dataset) canvas.dataset.quality = quality.tier;
-  renderer.setPixelRatio(Math.min(quality.envelopePixelRatio, window.devicePixelRatio || 1));
+  const isCompactViewport = (w) => w <= 560;
+  // On narrow high-DPR OLED phones (e.g. 390x844@3x = 2.96M px, smaller than a
+  // 1440x900@2x desktop's 5.18M px), allow native DPR up to the 4.8M pixel budget
+  // so 3D envelope typography renders 1:1 on the OLED grid with zero 1.5x stretch,
+  // while desktop viewports keep quality.envelopePixelRatio unchanged.
+  const computeEnvelopePixelRatio = (w, h) => {
+    const dpr = window.devicePixelRatio || 1;
+    const area = Math.max(1, w * h);
+    const budgetCap = Math.min(3.5, Math.sqrt(4_800_000 / area));
+    const maxDpr = Math.max(quality.envelopePixelRatio, Math.floor(budgetCap * 100) / 100);
+    return Math.min(maxDpr, dpr);
+  };
+  renderer.setPixelRatio(computeEnvelopePixelRatio(window.innerWidth || 1440, window.innerHeight || 900));
   const maxAniso = Math.min(quality.anisotropy, renderer.capabilities?.getMaxAnisotropy?.() || quality.anisotropy);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -839,7 +887,14 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
   const { colorTex: waxColorTex, bumpTex: waxBumpTex } = createWaxSealMaps();
 
   const initial = getCopy();
-  let frontTex = createEnvelopeFrontTexture(initial.coupon, initial.language, maxAniso, quality.envelopeTextureScale);
+  let compactFront = isCompactViewport(window.innerWidth || 1440);
+  let frontTex = createEnvelopeFrontTexture(
+    initial.coupon,
+    initial.language,
+    maxAniso,
+    quality.envelopeTextureScale,
+    compactFront,
+  );
   let letterTex = null; // Pre-warmed across idle slices after boot for zero click stall!
 
   const envelopeGroup = new THREE.Group();
@@ -894,7 +949,7 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
     metalness: 0.0,
     bumpMap: paperBump,
     bumpScale: 0.0025,
-  }), -0.85);
+  }), -0.95);
   const edgePaperMat = new THREE.MeshStandardMaterial({
     color: 0xe9dfc9,
     roughness: 0.94,
@@ -1166,7 +1221,8 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
     const tanHalf = Math.tan(fovRad * 0.5);
     const hostAspect = Math.max(0.5, rect.width / rect.height);
     const distByH = 5.75;
-    const distByW = (ENV_W * 0.56) / (tanHalf * hostAspect);
+    const widthMargin = rect.width <= 480 ? 0.51 : 0.56;
+    const distByW = (ENV_W * widthMargin) / (tanHalf * hostAspect);
     const hostCamZ = Math.max(distByH, distByW);
     const hostWorldH = 2 * tanHalf * hostCamZ;
 
@@ -1193,6 +1249,21 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
     }
   };
 
+  const rebuildFrontTexture = () => {
+    const next = getCopy();
+    const newFront = createEnvelopeFrontTexture(
+      next.coupon,
+      next.language,
+      maxAniso,
+      quality.envelopeTextureScale,
+      compactFront,
+    );
+    frontFaceMat.map = newFront;
+    frontFaceMat.needsUpdate = true;
+    frontTex.dispose();
+    frontTex = newFront;
+  };
+
   const sizeToViewport = () => {
     placementDirty = true;
     pointerRectDirty = true;
@@ -1201,7 +1272,12 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
     const rawH = (cRect && cRect.height > 100) ? cRect.height : (window.innerHeight || 900);
     viewW = Math.max(320, Math.round(rawW));
     viewH = Math.max(240, Math.round(rawH));
-    renderer.setPixelRatio(Math.min(quality.envelopePixelRatio, window.devicePixelRatio || 1));
+    const nextCompact = isCompactViewport(viewW);
+    if (nextCompact !== compactFront) {
+      compactFront = nextCompact;
+      rebuildFrontTexture();
+    }
+    renderer.setPixelRatio(computeEnvelopePixelRatio(viewW, viewH));
     renderer.setSize(viewW, viewH, false);
     camera.aspect = viewW / viewH;
     camera.position.set(0, 0.04, STAGE_DIST);
@@ -1284,8 +1360,10 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
     const poseKeep = 1 - easeInOutBreath(s, 0.0, 0.42);
 
     // Smoothly bring the 3D rig from its exact scroll rect to center screen via frustum glide!
+    // Clamp target scale to the live viewport width so portrait phones/tablets never crop the
+    // unfolding letter horizontally while desktop widescreens keep exact 0.88 framing.
     const centerIn = easeInOutBreath(s, 0.0, 0.66);
-    const targetRigScale = 0.88;
+    const targetRigScale = Math.min(0.88, (fullWorldH * camera.aspect * 0.78) / LEAF_W);
     const rigScale = startScale + (targetRigScale - startScale) * centerIn;
     if (centerIn < 0.9995) {
       camera.setViewOffset(viewW, viewH, startViewOffX * (1 - centerIn), startViewOffY * (1 - centerIn), viewW, viewH);
@@ -1711,11 +1789,7 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
         letterWarmTimer = 0;
       }
       const next = getCopy();
-      const newFront = createEnvelopeFrontTexture(next.coupon, next.language, maxAniso, quality.envelopeTextureScale);
-      frontFaceMat.map = newFront;
-      frontFaceMat.needsUpdate = true;
-      frontTex.dispose();
-      frontTex = newFront;
+      rebuildFrontTexture();
 
       if (letterTex) {
         const nextLetter = createLetterTextures(next.coupon, next.about, next.language, maxAniso, quality.envelopeTextureScale);

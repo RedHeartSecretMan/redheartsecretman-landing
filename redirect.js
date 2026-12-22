@@ -755,6 +755,10 @@
         link,
         linkLabel,
         lastHidden: false,
+        lastOpacity: '',
+        lastMetaOpacity: '',
+        lastTransform: '',
+        lastMetaTransform: '',
         lastPointer: '',
         lastAria: '',
         lastFilter: '',
@@ -785,7 +789,10 @@
 
   const readSilkSizeScale = (node) => {
     if (typeof getComputedStyle !== 'function') return 1;
-    const size = Number.parseFloat(getComputedStyle(node).fontSize) || 0;
+    // Measure the headline element itself when a silk group wraps a title + meta block
+    // (e.g. .work-slide-header inherits 16px body text while .work-slide-title is 42..76px).
+    const heading = node?.querySelector?.('.work-slide-title') || node;
+    const size = Number.parseFloat(getComputedStyle(heading).fontSize) || 0;
     // Keep the desktop 58px+ headline wave amplitude; smaller headlines (phones) scale
     // proportionally so individual glyphs keep the same visual rhythm without baseline drift.
     return size > 0 ? Math.min(1, size / 58) : 1;
@@ -793,11 +800,19 @@
 
   const collectSilkChars = (node) => {
     if (!node || typeof node.querySelectorAll !== 'function') return [];
-    return [...node.querySelectorAll('.work-char')].map((el) => ({
-      el,
-      u: Number.parseFloat(el.style?.getPropertyValue?.('--u') || '0.5') || 0.5,
-      row: Number.parseFloat(el.style?.getPropertyValue?.('--row') || '0') || 0,
-    }));
+    return [...node.querySelectorAll('.work-char')].map((el) => {
+      const u = Number.parseFloat(el.style?.getPropertyValue?.('--u') || '0.5') || 0.5;
+      const row = Number.parseFloat(el.style?.getPropertyValue?.('--row') || '0') || 0;
+      return {
+        el,
+        u,
+        row,
+        p1Off: u * 2.45 + row * 0.44,
+        p2Off: u * 1.72 + row * 0.58,
+        drape: 0.58 + 0.42 * Math.sin(u * Math.PI),
+        trail: 0.68 + u * 0.48,
+      };
+    });
   };
 
   const ruleItemByCanvas = new WeakMap();
@@ -831,9 +846,39 @@
     });
   };
 
+  // Precomputed 5-sample harmonic constants & hoisted Bézier tracer (zero per-frame closures/sin(u*π))
+  const SILK_RULE_SAMPLES = Array.from({ length: 5 }, (_, s) => {
+    const frac = s / 4;
+    const u = 0.46 + frac * 0.48;
+    return {
+      frac,
+      p1Off: u * 2.65 + 1.05 * 0.44,
+      p2Off: u * 1.85 + 1.05 * 0.58,
+      drape: 0.58 + 0.42 * Math.sin(u * Math.PI),
+      trail: 0.68 + u * 0.48,
+    };
+  });
+
+  const traceSilkBezier = (ctx, pts) => {
+    const samples = pts.length;
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 0; i < samples - 1; i += 1) {
+      const p0 = pts[i > 0 ? i - 1 : 0];
+      const p1 = pts[i];
+      const p2 = pts[i + 1];
+      const p3 = pts[i + 2 < samples ? i + 2 : samples - 1];
+      const c1x = p1[0] + (p2[0] - p0[0]) / 6;
+      const c1y = p1[1] + (p2[1] - p0[1]) / 6;
+      const c2x = p2[0] - (p3[0] - p1[0]) / 6;
+      const c2y = p2[1] - (p3[1] - p1[1]) / 6;
+      ctx.bezierCurveTo(c1x, c1y, c2x, c2y, p2[0], p2[1]);
+    }
+  };
+
   // Paint one silky zero-shimmer Gaussian-band-limited Catmull-Rom Cubic Bézier curve onto supersampled Canvas!
   // Zero layout reads inside rAF (width cached by ResizeObserver) and cached CanvasGradients!
-  const drawSilkRuleCanvas = (item, t, amp, swayX, swayY, dt) => {
+  const drawSilkRuleCanvas = (item, t, amp, swayX, swayY, dt, sizeScale = 1) => {
     const { canvas, ctx } = item;
     if (!ctx) return;
     if (item.measuredW < 8) item.measuredW = canvas.clientWidth || 0;
@@ -856,38 +901,20 @@
     const spanW = Math.max(12, cssW - padX * 2);
     const cy = cssH * 0.5;
     const pts = item.pts;
-    const samples = 5;
-    for (let s = 0; s < samples; s += 1) {
-      const frac = s / (samples - 1);
-      const u = 0.46 + frac * 0.48;
-      const phase = t * 1.18 - u * 2.65 - 1.05 * 0.44;
-      const phase2 = t * 0.74 + u * 1.85 + 1.05 * 0.58;
-      const drape = 0.58 + 0.42 * Math.sin(u * Math.PI);
-      const trail = 0.68 + u * 0.48;
-      pts[s][0] = padX + frac * spanW + Math.max(-4.5, Math.min(4.5, swayX * trail * 0.65));
-      pts[s][1] = cy + (Math.sin(phase) * 2.25 + Math.sin(phase2) * 0.86) * amp + swayY * drape * 0.85;
+    const t1 = t * 1.18;
+    const t2 = t * 0.74;
+    for (let s = 0; s < 5; s += 1) {
+      const sample = SILK_RULE_SAMPLES[s];
+      const phase = t1 - sample.p1Off;
+      const phase2 = t2 + sample.p2Off;
+      pts[s][0] = padX + sample.frac * spanW + Math.max(-4.5, Math.min(4.5, swayX * sample.trail * 0.65 * sizeScale));
+      pts[s][1] = cy + ((Math.sin(phase) * 2.25 + Math.sin(phase2) * 0.86) * amp + swayY * sample.drape * 0.85) * sizeScale;
     }
 
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.clearRect(0, 0, cssW, cssH);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-
-    const traceBezier = () => {
-      ctx.beginPath();
-      ctx.moveTo(pts[0][0], pts[0][1]);
-      for (let i = 0; i < samples - 1; i += 1) {
-        const p0 = pts[i > 0 ? i - 1 : 0];
-        const p1 = pts[i];
-        const p2 = pts[i + 1];
-        const p3 = pts[i + 2 < samples ? i + 2 : samples - 1];
-        const c1x = p1[0] + (p2[0] - p0[0]) / 6;
-        const c1y = p1[1] + (p2[1] - p0[1]) / 6;
-        const c2x = p2[0] - (p3[0] - p1[0]) / 6;
-        const c2y = p2[1] - (p3[1] - p1[1]) / 6;
-        ctx.bezierCurveTo(c1x, c1y, c2x, c2y, p2[0], p2[1]);
-      }
-    };
 
     if (!item.grads || Math.abs(cssW - item.gradW) > 0.5 || Math.abs(h - item.gradHover) > 0.008) {
       const makeGrad = (r, g, b, alpha) => {
@@ -908,17 +935,17 @@
     }
 
     // 3-pass Gaussian-band-limited optical silk stroke: mathematically eliminates subpixel scanline shimmer!
-    traceBezier();
+    traceSilkBezier(ctx, pts);
     ctx.strokeStyle = item.grads[0];
     ctx.lineWidth = 3.6;
     ctx.stroke();
 
-    traceBezier();
+    traceSilkBezier(ctx, pts);
     ctx.strokeStyle = item.grads[1];
     ctx.lineWidth = 2.0;
     ctx.stroke();
 
-    traceBezier();
+    traceSilkBezier(ctx, pts);
     ctx.strokeStyle = item.grads[2];
     ctx.lineWidth = 1.05;
     ctx.stroke();
@@ -993,40 +1020,54 @@
       anyActive = true;
 
       // Two-pole C² smooth breathing envelope (ZERO step jump, smooth slow swell -> ~2.4s calm exhale!)
-      g.breathImpulse = dampVal(g.breathImpulse, 0, 1.02, dt);
-      g.breathBoost = dampVal(g.breathBoost, g.breathImpulse * 1.18, 3.8, dt);
+      g.breathImpulse = g.breathImpulse > 1e-4 ? dampVal(g.breathImpulse, 0, 1.02, dt) : 0;
+      g.breathBoost = (g.breathBoost > 1e-4 || g.breathImpulse > 0) ? dampVal(g.breathBoost, g.breathImpulse * 1.18, 3.8, dt) : 0;
 
       // Slow, graceful underdamped silk pendulum (ω_n = 2.75 rad/s, ζ = 0.48 -> ONE silky follow-through arc!)
-      const ax = -7.56 * g.swayX - 2.64 * g.swayVelX;
-      const ay = -7.56 * g.swayY - 2.64 * g.swayVelY;
-      g.swayVelX += ax * dt;
-      g.swayX += g.swayVelX * dt;
-      g.swayVelY += ay * dt;
-      g.swayY += g.swayVelY * dt;
+      if (Math.abs(g.swayX) > 1e-4 || Math.abs(g.swayVelX) > 1e-4) {
+        const ax = -7.56 * g.swayX - 2.64 * g.swayVelX;
+        g.swayVelX += ax * dt;
+        g.swayX += g.swayVelX * dt;
+      } else {
+        g.swayX = 0;
+        g.swayVelX = 0;
+      }
+      if (Math.abs(g.swayY) > 1e-4 || Math.abs(g.swayVelY) > 1e-4) {
+        const ay = -7.56 * g.swayY - 2.64 * g.swayVelY;
+        g.swayVelY += ay * dt;
+        g.swayY += g.swayVelY * dt;
+      } else {
+        g.swayY = 0;
+        g.swayVelY = 0;
+      }
 
       const amp = 1 + g.breathBoost;
       const sizeScale = g.sizeScale || 1;
+      const ampScale = amp * sizeScale;
+      const swayXs = g.swayX * sizeScale;
+      const swayYs = g.swayY * sizeScale;
+      const t1 = t * 1.18;
+      const t2 = t * 0.74;
       for (let i = 0; i < g.chars.length; i += 1) {
-        const { el, u, row } = g.chars[i];
-        const phase = t * 1.18 - u * 2.45 - row * 0.44;
-        const phase2 = t * 0.74 + u * 1.72 + row * 0.58;
-        const drape = 0.58 + 0.42 * Math.sin(u * Math.PI);
-        const trail = 0.68 + u * 0.48;
+        const ch = g.chars[i];
+        const phase = t1 - ch.p1Off;
+        const phase2 = t2 + ch.p2Off;
+        const sinP2 = Math.sin(phase2);
 
-        const tx = (Math.cos(phase * 0.86) * 0.62 * (1 + g.breathBoost) + g.swayX * trail) * sizeScale;
-        const ty = ((Math.sin(phase) * 2.15 + Math.sin(phase2) * 0.82) * (1 + g.breathBoost) + g.swayY * drape) * sizeScale;
-        const tz = ((Math.sin(phase + 0.52) * 4.8 + Math.cos(phase2) * 1.6) * (1 + g.breathBoost) + g.swayX * 0.52 * drape) * sizeScale;
-        const ry = ((Math.cos(phase) * 2.05 + Math.sin(phase2) * 0.68) * (1 + g.breathBoost) + g.swayX * 0.46) * sizeScale;
-        const rx = ((-Math.sin(phase + 0.34) * 1.25) * (1 + g.breathBoost) - g.swayY * 0.34) * sizeScale;
-        const rz = ((Math.cos(phase + 0.22) * 0.38) * (1 + g.breathBoost) - g.swayX * 0.11) * sizeScale;
+        const tx = Math.cos(phase * 0.86) * 0.62 * ampScale + swayXs * ch.trail;
+        const ty = (Math.sin(phase) * 2.15 + sinP2 * 0.82) * ampScale + swayYs * ch.drape;
+        const tz = (Math.sin(phase + 0.52) * 4.8 + Math.cos(phase2) * 1.6) * ampScale + swayXs * 0.52 * ch.drape;
+        const ry = (Math.cos(phase) * 2.05 + sinP2 * 0.68) * ampScale + swayXs * 0.46;
+        const rx = -Math.sin(phase + 0.34) * 1.25 * ampScale - swayYs * 0.34;
+        const rz = Math.cos(phase + 0.22) * 0.38 * ampScale - swayXs * 0.11;
 
-        el.style.transform = `translate3d(${tx.toFixed(2)}px,${ty.toFixed(2)}px,${tz.toFixed(2)}px) rotateY(${ry.toFixed(2)}deg) rotateX(${rx.toFixed(2)}deg) rotateZ(${rz.toFixed(2)}deg)`;
+        ch.el.style.transform = `translate3d(${tx.toFixed(2)}px,${ty.toFixed(2)}px,${tz.toFixed(2)}px) rotateY(${ry.toFixed(2)}deg) rotateX(${rx.toFixed(2)}deg) rotateZ(${rz.toFixed(2)}deg)`;
       }
 
       // Paint zero-shimmer supersampled breathing silk curve in exact lockstep with characters above!
       if (g.ruleCanvases && g.ruleCanvases.length) {
         for (let r = 0; r < g.ruleCanvases.length; r += 1) {
-          drawSilkRuleCanvas(g.ruleCanvases[r], t, amp, g.swayX, g.swayY, dt);
+          drawSilkRuleCanvas(g.ruleCanvases[r], t, amp, g.swayX, g.swayY, dt, sizeScale);
         }
       }
     }
@@ -1124,6 +1165,8 @@
       if (absD > 0.86) {
         if (!slide.lastHidden || force) {
           slide.lastHidden = true;
+          slide.lastOpacity = '0';
+          slide.lastMetaOpacity = '';
           slide.lastPointer = 'none';
           slide.lastAria = 'true';
           slide.lastFilter = 'none';
@@ -1139,7 +1182,9 @@
       slide.lastHidden = false;
       // Expressive fast-slow vapor-glide crossfade (ZERO letter-spacing reflow, ZERO blur-cutoff snap!)
       const t = Math.max(0, 1 - absD / 0.68);
-      const ease = t * t * t * (t * (t * 6 - 15) + 10);
+      const rawEase = t * t * t * (t * (t * 6 - 15) + 10);
+      // Snap settled slides to exact 1 so CSS opacity < 1 never flattens preserve-3d perspective!
+      const ease = rawEase > 0.999 ? 1 : rawEase;
       const inv = 1 - ease;
       // Smoothly taper blur to 0 well before landing (absD < 0.065) so layer never snaps on settle!
       const blurNorm = Math.max(0, (absD - 0.065) / 0.62);
@@ -1148,7 +1193,11 @@
       const ty = reduceMotion ? 0 : -inv * 11;
       const scale = reduceMotion ? 1 : 0.95 + 0.05 * ease;
 
-      wrap.style.opacity = ease.toFixed(4);
+      const wrapOp = ease === 1 ? '1' : ease.toFixed(4);
+      if (slide.lastOpacity !== wrapOp) {
+        slide.lastOpacity = wrapOp;
+        wrap.style.opacity = wrapOp;
+      }
       const ptr = absD < 0.26 ? 'auto' : 'none';
       if (slide.lastPointer !== ptr) {
         slide.lastPointer = ptr;
@@ -1159,14 +1208,28 @@
         slide.lastAria = aria;
         wrap.setAttribute('aria-hidden', aria);
       }
-      wrap.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
+      const wrapTf = (Math.abs(tx) < 0.01 && Math.abs(ty) < 0.01 && scale > 0.9999)
+        ? 'none'
+        : `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
+      if (slide.lastTransform !== wrapTf) {
+        slide.lastTransform = wrapTf;
+        wrap.style.transform = wrapTf;
+      }
       const flt = blur > 0.04 ? `blur(${blur.toFixed(2)}px)` : 'none';
       if (slide.lastFilter !== flt) {
         slide.lastFilter = flt;
         wrap.style.filter = flt;
       }
-      meta.style.opacity = Math.pow(ease, 1.15).toFixed(4);
-      meta.style.transform = reduceMotion ? '' : `translate3d(0, ${(inv * 6).toFixed(2)}px, 0)`;
+      const metaOp = ease === 1 ? '1' : Math.pow(ease, 1.15).toFixed(4);
+      if (slide.lastMetaOpacity !== metaOp) {
+        slide.lastMetaOpacity = metaOp;
+        meta.style.opacity = metaOp;
+      }
+      const metaTf = (reduceMotion || inv < 0.001) ? '' : `translate3d(0, ${(inv * 6).toFixed(2)}px, 0)`;
+      if (slide.lastMetaTransform !== metaTf) {
+        slide.lastMetaTransform = metaTf;
+        meta.style.transform = metaTf;
+      }
 
       // Keep silk wave active ONLY while Work's UI is actually visible (never spin hidden rAF on Home/#footer/no-WebGL!)
       setSilkActive(wrap, workUiWasVisible && ease > 0.02);
@@ -1650,7 +1713,7 @@
       if (!hostLink || !envelopeCanvas) return null;
       try {
         await ensureDisplayFonts();
-        const { initPaperEnvelope } = await import('./scene/paper-envelope.mjs?v=crt-stage-156');
+        const { initPaperEnvelope } = await import('./scene/paper-envelope.mjs?v=crt-stage-157');
         paperEnvelope = initPaperEnvelope({
           hostLink,
           canvas: envelopeCanvas,
@@ -2089,7 +2152,7 @@
       if (!stage && !startAtFooter) releaseBootVeil();
     }, 3500);
     try {
-      const { createStage } = await import('./scene/stage.mjs?v=crt-stage-156');
+      const { createStage } = await import('./scene/stage.mjs?v=crt-stage-157');
       clearTimeout(bootFailsafe);
       let lastCrtBoot = -1;
       stage = await createStage({
@@ -2174,7 +2237,7 @@
       if (!contactSection || !metalCanvas) return null;
       try {
         await ensureDisplayFonts();
-        const { initMetalPlaque } = await import('./scene/metal-plaque.mjs?v=crt-stage-156');
+        const { initMetalPlaque } = await import('./scene/metal-plaque.mjs?v=crt-stage-157');
         metalPlaque = initMetalPlaque({
           section: contactSection,
           canvas: metalCanvas,

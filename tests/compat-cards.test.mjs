@@ -762,10 +762,18 @@ test('0.1.2 interaction physics, interruptible glide, viewport envelope and C1 n
   assert.match(stage, /const activeSlot = projCount \? \(liveIndex % projCount\) : -1;/);
   assert.match(plaque, /let freeSpin = false;/);
   assert.match(plaque, /const captureSpinToFace =/);
+  assert.match(plaque, /const softClampPitch =/);
+  assert.match(plaque, /isFastDownwardPull/);
+  assert.match(plaque, /stepPitchPendulum/);
+  assert.match(plaque, /plaqueGroup\.rotation\.order = 'ZYX'/);
+  assert.match(plaque, /resolveRopePlaqueCollision/);
   assert.match(plaque, /clipRopeRenderer\.debug\.checkShaderErrors = false;/);
   assert.match(paper, /is-viewport-stage/);
   assert.match(paper, /camera\.setViewOffset\(/);
   assert.match(paper, /placementDirty/);
+  assert.match(paper, /computeEnvelopePixelRatio/);
+  assert.match(paper, /isCompactViewport/);
+  assert.match(paper, /const baseW = 2048;/);
   assert.match(script, /let cinemaToken = 0;/);
   assert.match(script, /isWebglReady\(/);
   assert.match(script, /setSilkActive\(wrap, workUiWasVisible && ease > 0\.02\)/);

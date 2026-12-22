@@ -436,7 +436,7 @@ body:not(.in-work) .project-carousel {
   justify-content: flex-start;
   gap: 7px;
   text-align: center;
-  perspective: 900px;
+  perspective: 720px;
   transform-style: preserve-3d;
   will-change: opacity, transform, filter;
 }
@@ -483,6 +483,7 @@ body:not(.in-work) .project-carousel {
   align-items: center;
   color: var(--paper-bright);
   padding-bottom: 3px;
+  transform-style: preserve-3d;
   transition: color 0.24s ease;
 }
 .project-link-rule {

@@ -1255,7 +1255,12 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
   stageRoot.add(contactShadow);
 
   // 4. Master Heavyweight CNC-Milled Grade-5 Titanium Monoblock Assembly
+  // ZYX Euler order (R = Rz(swing) · Ry(swivel) · Rx(hinge)) mirrors the physical lanyard
+  // kinematic chain: in-plane pendulum swing -> vertical rope swivel -> top bail hinge.
+  // Because Ry acts outside Rx, rotating left/right while flipped orbits cleanly around the
+  // vertical cord with ropeLocal.x === 0 instead of skewering sideways through solid titanium.
   const plaqueGroup = new THREE.Group();
+  plaqueGroup.rotation.order = 'ZYX';
   stageRoot.add(plaqueGroup);
 
   const W = 5.42;
@@ -1911,6 +1916,10 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
   const restBailOffset = new THREE.Vector3();
   const tmpBailOffset = new THREE.Vector3();
   const tmpPointerWorld = new THREE.Vector3();
+  const tmpLocalHit = new THREE.Vector3();
+  const tmpPlaqueWorldPos = new THREE.Vector3();
+  const tmpInvQuat = new THREE.Quaternion();
+  const tmpLocalNode = new THREE.Vector3();
 
   const tmpVecA = new THREE.Vector3();
   const tmpVecB = new THREE.Vector3();
@@ -2054,6 +2063,17 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
   const PLAQUE_HALF_W = W * 0.5 + 0.12;
   const PLAQUE_HALF_H = H * 0.5 + 0.1;
   const PLAQUE_HALF_D = DEPTH * 0.5 + 0.18;
+  let lastPlaqueHalfY = PLAQUE_HALF_H;
+
+  // Real 3D Rope-vs-Plaque OBB collision volumes (padded by rope radius + proud bezel/relief clearance)
+  const ROPE_COLLIDE_HX = W * 0.5 + ROPE_RADIUS + 0.036;
+  const ROPE_COLLIDE_HY = H * 0.5 + ROPE_RADIUS + 0.036;
+  const ROPE_COLLIDE_HZ = DEPTH * 0.5 + 0.095 + ROPE_RADIUS + 0.024;
+  const ROPE_COLLIDE_BOUND_R = Math.hypot(ROPE_COLLIDE_HX, ROPE_COLLIDE_HY, ROPE_COLLIDE_HZ) + 0.1;
+  const BAIL_COLLIDE_HX = 0.25 + ROPE_RADIUS;
+  const BAIL_COLLIDE_Y_MIN = H * 0.5;
+  const BAIL_COLLIDE_Y_MAX = H * 0.5 + 0.175;
+  const BAIL_COLLIDE_HZ = DEPTH * 0.5 + 0.04 + ROPE_RADIUS;
 
   const syncRopeNodes = (bailZ = 0) => {
     const src = cord.nodes;
@@ -2062,6 +2082,66 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
       const idx = i * 3;
       const f = i / (ROPE_NODES - 1);
       ropeNodes[i].set(src[idx], src[idx + 1], bottomZ * f);
+    }
+  };
+
+  // Hoisted zero-allocation OBB projection helper (0 closures/frame in 120Hz+ tick)
+  const projectRopeNodeOutside = (node, fallbackSignZ) => {
+    tmpLocalNode.copy(node).sub(tmpPlaqueWorldPos).applyQuaternion(tmpInvQuat);
+    let moved = false;
+    if (Math.abs(tmpLocalNode.x) < ROPE_COLLIDE_HX
+      && Math.abs(tmpLocalNode.y) < ROPE_COLLIDE_HY
+      && Math.abs(tmpLocalNode.z) < ROPE_COLLIDE_HZ) {
+      const penX = ROPE_COLLIDE_HX - Math.abs(tmpLocalNode.x);
+      const penY = ROPE_COLLIDE_HY - Math.abs(tmpLocalNode.y);
+      const penZ = ROPE_COLLIDE_HZ - Math.abs(tmpLocalNode.z);
+      if (penZ <= penY * 1.45 && penZ <= penX) {
+        const sz = Math.abs(tmpLocalNode.z) > 1e-4 ? Math.sign(tmpLocalNode.z) : fallbackSignZ;
+        tmpLocalNode.z = sz * ROPE_COLLIDE_HZ;
+      } else if (penY <= penX) {
+        tmpLocalNode.y = (tmpLocalNode.y >= 0 ? 1 : -1) * ROPE_COLLIDE_HY;
+      } else {
+        tmpLocalNode.x = (tmpLocalNode.x >= 0 ? 1 : -1) * ROPE_COLLIDE_HX;
+      }
+      moved = true;
+    }
+    if (Math.abs(tmpLocalNode.x) < BAIL_COLLIDE_HX
+      && tmpLocalNode.y > BAIL_COLLIDE_Y_MIN
+      && tmpLocalNode.y < BAIL_COLLIDE_Y_MAX
+      && Math.abs(tmpLocalNode.z) < BAIL_COLLIDE_HZ) {
+      const sz = Math.abs(tmpLocalNode.z) > 1e-4 ? Math.sign(tmpLocalNode.z) : fallbackSignZ;
+      tmpLocalNode.z = sz * BAIL_COLLIDE_HZ;
+      moved = true;
+    }
+    if (moved) {
+      node.copy(tmpLocalNode).applyQuaternion(plaqueGroup.quaternion).add(tmpPlaqueWorldPos);
+    }
+    return moved;
+  };
+
+  const resolveRopePlaqueCollision = (poseRx) => {
+    // Direct world center without traversing scene graph (stageRoot has identity rotation & scale)
+    tmpPlaqueWorldPos.copy(plaqueGroup.position).add(stageRoot.position);
+    const maxY = tmpPlaqueWorldPos.y + ROPE_COLLIDE_BOUND_R;
+    const minY = tmpPlaqueWorldPos.y - ROPE_COLLIDE_BOUND_R;
+    tmpInvQuat.copy(plaqueGroup.quaternion).invert();
+    const fallbackSignZ = Math.sin(poseRx) >= 0 ? -1 : 1;
+    let hitAny = false;
+    for (let i = 1; i < ROPE_NODES - 1; i += 1) {
+      const node = ropeNodes[i];
+      if (node.y > maxY || node.y < minY) continue;
+      if (projectRopeNodeOutside(node, fallbackSignZ)) hitAny = true;
+    }
+    if (hitAny) {
+      for (let pass = 0; pass < 2; pass += 1) {
+        for (let i = 1; i < ROPE_NODES - 1; i += 1) {
+          const node = ropeNodes[i];
+          node.x = node.x * 0.65 + (ropeNodes[i - 1].x + ropeNodes[i + 1].x) * 0.175;
+          node.y = node.y * 0.65 + (ropeNodes[i - 1].y + ropeNodes[i + 1].y) * 0.175;
+          node.z = node.z * 0.65 + (ropeNodes[i - 1].z + ropeNodes[i + 1].z) * 0.175;
+          if (node.y <= maxY && node.y >= minY) projectRopeNodeOutside(node, fallbackSignZ);
+        }
+      }
     }
   };
 
@@ -2339,8 +2419,23 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
   let dragSamples = [];
   let rotateStartSpinY = 0;
   let rotateStartSpinX = 0;
+  let rotateStartCenterX = 0;
+  let rotateStartCenterY = 0;
+  let rotateGrabTop = false;
+  let rotatePitchDir = 1;
   let rotatePxPerRadY = 150;
   let rotatePxPerRadX = 85;
+  // Unobstructed 1:1 bail-hinge pitch freedom through ±123° (±2.15 rad), then a smooth
+  // C¹ tanh cushion to ±137° (±2.39 rad) matching exact CAD contact between the titanium
+  // crimp ferrule / top bezel and the vertical braided lanyard.
+  const PITCH_LINEAR_MAX = 2.15;
+  const PITCH_SOFT_SPAN = 0.24;
+  const PITCH_DYNAMIC_MAX = 2.42;
+  const softClampPitch = (raw) => {
+    const abs = Math.abs(raw);
+    if (abs <= PITCH_LINEAR_MAX) return raw;
+    return Math.sign(raw) * (PITCH_LINEAR_MAX + Math.tanh((abs - PITCH_LINEAR_MAX) / PITCH_SOFT_SPAN) * PITCH_SOFT_SPAN);
+  };
   const DRAG_VEL_WINDOW_MS = 85;
   const sampleContactDragVel = (nowMs, scaleX, scaleY) => {
     if (!dragSamples.length) return { vx: 0, vy: 0 };
@@ -2383,7 +2478,7 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
   const syncPlaquePose = (bailZ, rx = state.rx, ry = state.ry + state.flipY, rz = state.swing) => {
     const bx = restBailWorldX + cord.offsetX;
     const by = restBailWorldY + cord.offsetY;
-    plaqueGroup.rotation.set(rx, ry, rz);
+    plaqueGroup.rotation.set(rx, ry, rz, 'ZYX');
     tmpBailOffset.copy(BAIL_LOCAL).applyQuaternion(plaqueGroup.quaternion);
     plaqueGroup.position.set(
       bx - stageRoot.position.x - tmpBailOffset.x,
@@ -2423,6 +2518,7 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
   // folder frame or clip hardware on any side.
   const updatePlaqueBounds = () => {
     const { halfX: rawHalfX, halfY } = measurePlaqueExtents(plaqueGroup.quaternion);
+    lastPlaqueHalfY = halfY;
     // While translating the plaque, keep a conservative horizontal footprint so
     // brief lateral yaw tilts near the folder rim never sneak behind the frame and pop on release.
     const halfX = dragKind === 'plaque' ? Math.max(rawHalfX, PLAQUE_HALF_W * 0.86) : rawHalfX;
@@ -2495,7 +2591,7 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
 
     // Resting suspension geometry: take the bail offset from the sculptural base
     // pose, then hang the physical cord straight down from the clip rod.
-    restQuat.setFromEuler(new THREE.Euler(BASE_RX, BASE_RY, 0, 'XYZ'));
+    restQuat.setFromEuler(new THREE.Euler(BASE_RX, BASE_RY, 0, 'ZYX'));
     restBailOffset.copy(BAIL_LOCAL).applyQuaternion(restQuat);
     stageRoot.updateMatrixWorld(true);
     restBailWorldY = stageRoot.position.y + restBailOffset.y;
@@ -2572,9 +2668,10 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
     state.swing = 0;
     state.swingVel = 0;
 
-    syncPlaquePose(restBailWorldZ, BASE_RX, BASE_RY + state.flipY, 0);
+    syncPlaquePose(restBailWorldZ, BASE_RX * Math.cos(state.flipY), BASE_RY + state.flipY, 0);
     updatePlaqueBounds();
     syncRopeNodes(restBailWorldZ);
+    resolveRopePlaqueCollision(BASE_RX * Math.cos(state.flipY));
     updateRopeGeometry();
     updateClipCordOverlay();
 
@@ -2583,7 +2680,7 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
 
   const hitTestEmail = (clientX, clientY) => {
     // Check live front-facing angle so catching a free-spinning plaque on the email face is immediately clickable
-    if (Math.cos(state.flipY + state.spinY) <= 0.35) return false;
+    if (Math.cos(state.flipY + state.spinY) * Math.cos(state.spinX) <= 0.35) return false;
     const rect = getCanvasRect();
     if (!rect.width || !rect.height) return false;
     ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
@@ -2613,7 +2710,10 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
     // while staying cleanly outside the central email link (x: 0.13..0.87, y: 0.36..0.64) and crest.
     const onRimUv = hit.uv && (hit.uv.x < 0.115 || hit.uv.x > 0.885 || hit.uv.y < 0.135 || hit.uv.y > 0.865);
     const onMetalFrame = (hitObj !== frontFaceProxy && hitObj !== backFaceProxy) || Boolean(onRimUv);
-    return { edge: onMetalFrame, rect };
+    tmpLocalHit.copy(hit.point);
+    plaqueGroup.worldToLocal(tmpLocalHit);
+    const onTopEdge = onMetalFrame && tmpLocalHit.y > H * 0.32;
+    return { edge: onMetalFrame, topEdge: onTopEdge, rect };
   };
 
   const hitTestPlaque = (clientX, clientY) => Boolean(probePlaque(clientX, clientY));
@@ -2711,13 +2811,49 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
         if (dragKind === 'plaque-rotate') {
           const dx = event.clientX - dragStartClientX;
           const dy = event.clientY - dragStartClientY;
-          // Unbounded continuous rotation around the swivel axis so fast bezel flicks can spin multiple turns!
-          state.spinY = rotateStartSpinY + dx / rotatePxPerRadY;
-          state.spinX = clamp(rotateStartSpinX + dy / rotatePxPerRadX, -0.62, 0.62);
-          const { vx, vy } = sampleContactDragVel(nowMs, rotatePxPerRadY, rotatePxPerRadX);
-          state.spinVelY = clamp(vx, -36, 36);
-          state.spinVelX = clamp(vy, -4.5, 4.5);
-          lastDragMoveTime = nowMs;
+          const pxVel = sampleContactDragVel(nowMs, 1, 1);
+          const downPullSpeed = rotateGrabTop ? 460 : 680;
+          const maxPitchForYank = rotateGrabTop ? 1.15 : 0.72;
+          const isFastDownwardPull = dy >= 14
+            && pxVel.vy >= downPullSpeed
+            && pxVel.vy > Math.abs(pxVel.vx) * 1.35
+            && dy > Math.abs(dx) * 1.15
+            && Math.abs(state.spinX) < maxPitchForYank;
+          if (isFastDownwardPull) {
+            // Fast downward yank on the top bezel (or straight down on the rim) seamlessly hands
+            // off into full elastic lanyard cord pull with zero frame delay or pose jump.
+            dragKind = 'plaque';
+            dragStartCenterX = rotateStartCenterX;
+            dragStartCenterY = rotateStartCenterY;
+            const rawDeltaY = tmpPointerWorld.y - dragStartWorldY;
+            if (rawDeltaY < -0.55) dragStartWorldY = tmpPointerWorld.y + 0.55;
+            const rawDeltaX = tmpPointerWorld.x - dragStartWorldX;
+            if (Math.abs(rawDeltaX) > 0.35) dragStartWorldX = tmpPointerWorld.x - Math.sign(rawDeltaX) * 0.35;
+            cord.beginDrag();
+            state.tPressZ = -0.16;
+            const { rotDevX, rotDevY } = updatePlaqueBounds();
+            const rawCenterX = dragStartCenterX + (tmpPointerWorld.x - dragStartWorldX);
+            const rawCenterY = dragStartCenterY + (tmpPointerWorld.y - dragStartWorldY);
+            const desiredCenterX = clamp(rawCenterX, centerBounds.minX, centerBounds.maxX);
+            const desiredCenterY = clamp(rawCenterY, centerBounds.minY, centerBounds.maxY);
+            if (rawCenterX !== desiredCenterX) dragStartWorldX += rawCenterX - desiredCenterX;
+            if (rawCenterY !== desiredCenterY) dragStartWorldY += rawCenterY - desiredCenterY;
+            cord.dragToOffset(desiredCenterX + rotDevX, desiredCenterY + rotDevY);
+            const { vx, vy } = sampleContactDragVel(nowMs, sRect.width, sRect.height);
+            dragVelX = clamp(vx, -5.5, 5.5);
+            dragVelY = clamp(vy, -5.5, 5.5);
+            state.spinVelY *= 0.25;
+            state.spinVelX *= 0.35;
+            lastDragMoveTime = nowMs;
+          } else {
+            // Unbounded continuous Y-swivel rotation around vertical lanyard + generous bail-hinge pitch (±123° 1:1, cushioned to ±137°)
+            state.spinY = rotateStartSpinY + dx / rotatePxPerRadY;
+            state.spinX = softClampPitch(rotateStartSpinX + (rotatePitchDir * dy) / rotatePxPerRadX);
+            const { vx, vy } = sampleContactDragVel(nowMs, rotatePxPerRadY, rotatePxPerRadX);
+            state.spinVelY = clamp(vx, -36, 36);
+            state.spinVelX = clamp(rotatePitchDir * vy, -12, 12);
+            lastDragMoveTime = nowMs;
+          }
         } else if (dragKind === 'plaque') {
           const { rotDevX, rotDevY } = updatePlaqueBounds();
           const rawCenterX = dragStartCenterX + (tmpPointerWorld.x - dragStartWorldX);
@@ -2803,8 +2939,12 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
     tmpBailOffset.copy(BAIL_LOCAL).applyQuaternion(plaqueGroup.quaternion);
     if (overPlaque && probe.edge) {
       dragKind = 'plaque-rotate';
+      rotateGrabTop = Boolean(probe.topEdge);
+      rotatePitchDir = Math.cos(state.flipY + state.spinY) >= 0 ? 1 : -1;
       rotateStartSpinY = state.spinY;
-      rotateStartSpinX = state.spinX;
+      rotateStartSpinX = clamp(state.spinX, -PITCH_LINEAR_MAX, PITCH_LINEAR_MAX);
+      rotateStartCenterX = cord.offsetX - (tmpBailOffset.x - restBailOffset.x);
+      rotateStartCenterY = cord.offsetY - (tmpBailOffset.y - restBailOffset.y);
       const { halfW, halfH } = measurePlaqueScreenExtents();
       rotatePxPerRadY = clamp((halfW * 2) / Math.PI, 70, 420);
       rotatePxPerRadX = clamp((halfH * 2) / Math.PI, 45, 280);
@@ -3000,6 +3140,13 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
   window.addEventListener('pointercancel', cancelDrag);
   window.addEventListener('resize', onWindowResize, { passive: true });
 
+  // Hoisted nonlinear gravity pendulum restoration around the top bail hinge (0 closures/frame)
+  const stepPitchPendulum = (stepDt) => {
+    const pitchTorque = -(24 * Math.sin(state.spinX) + 5.5 * state.spinX) - 7.6 * state.spinVelX;
+    state.spinVelX = clamp(state.spinVelX + pitchTorque * stepDt, -14.0, 14.0);
+    state.spinX = clamp(state.spinX + state.spinVelX * stepDt, -PITCH_DYNAMIC_MAX, PITCH_DYNAMIC_MAX);
+  };
+
   let lastFrameMs = performance.now();
   const tick = (now) => {
     if (!visible || document.hidden) {
@@ -3037,8 +3184,9 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
       dragVelX *= decay;
       dragVelY *= decay;
     }
+    const facePitchSign = Math.cos(state.flipY + state.spinY);
     const targetSpinY = draggingPlaque ? Math.tanh(dragVelX * 0.62) * 1.68 : 0;
-    const targetSpinX = draggingPlaque ? Math.tanh(-dragVelY * 0.65) * 0.36 : 0;
+    const targetSpinX = draggingPlaque ? Math.tanh(-dragVelY * 0.65) * 0.36 * facePitchSign : 0;
     if (rotatingPlaque) {
       // Direct 1:1 rim drag controls yaw/pitch while bleeding off stale flick velocity if held still
       if (now - lastDragMoveTime > 32) {
@@ -3054,8 +3202,7 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
       const nextSpd = Math.max(0, spd - decel * dt);
       state.spinVelY = Math.sign(state.spinVelY) * nextSpd;
       state.spinY += state.spinVelY * dt;
-      state.spinVelX = clamp(state.spinVelX + ((0 - state.spinX) * 34 - state.spinVelX * 10.2) * dt, -4.0, 4.0);
-      state.spinX = clamp(state.spinX + state.spinVelX * dt, -0.5, 0.5);
+      stepPitchPendulum(dt);
       // Once kinetic energy drops below the gentle alignment well, glide seamlessly onto the next flat face!
       if (nextSpd <= 2.2) {
         captureSpinToFace(state.spinVelY * 0.24);
@@ -3064,13 +3211,12 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
       // Critically-damped heavy titanium yaw/pitch response during drag (ζ ≈ 1.02 -> zero wild oscillation!)
       state.spinVelY = clamp(state.spinVelY + ((targetSpinY - state.spinY) * 38 - state.spinVelY * 12.6) * dt, -6.5, 6.5);
       state.spinY = clamp(state.spinY + state.spinVelY * dt, -1.78, 1.78);
-      state.spinVelX = clamp(state.spinVelX + ((targetSpinX - state.spinX) * 32 - state.spinVelX * 11.4) * dt, -3.5, 3.5);
-      state.spinX = clamp(state.spinX + state.spinVelX * dt, -0.42, 0.42);
+      state.spinVelX = clamp(state.spinVelX + ((targetSpinX - state.spinX) * 32 - state.spinVelX * 11.4) * dt, -8.5, 8.5);
+      state.spinX = clamp(state.spinX + state.spinVelX * dt, -PITCH_DYNAMIC_MAX, PITCH_DYNAMIC_MAX);
     } else {
       state.spinVelY = clamp(state.spinVelY + ((0 - state.spinY) * 26 - state.spinVelY * 9.8) * dt, -7.5, 7.5);
       state.spinY = clamp(state.spinY + state.spinVelY * dt, -Math.PI, Math.PI);
-      state.spinVelX = clamp(state.spinVelX + ((0 - state.spinX) * 34 - state.spinVelX * 10.2) * dt, -4.0, 4.0);
-      state.spinX = clamp(state.spinX + state.spinVelX * dt, -0.5, 0.5);
+      stepPitchPendulum(dt);
     }
 
     if (clipDirty) syncClipGeometry();
@@ -3090,9 +3236,9 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
 
     const idleX = Math.sin(t * 0.55) * 0.022;
     const idleY = Math.cos(t * 0.44) * 0.036;
-    const poseRx = state.rx + idleX + state.spinX;
+    const poseRx = clamp((state.rx + idleX) * facePitchSign + state.spinX, -PITCH_DYNAMIC_MAX, PITCH_DYNAMIC_MAX);
     const poseRy = state.ry + state.flipY + idleY + state.spinY;
-    plaqueGroup.rotation.set(poseRx, poseRy, state.swing);
+    plaqueGroup.rotation.set(poseRx, poseRy, state.swing, 'ZYX');
     updatePlaqueBounds();
 
     // Unified XPBD rope + heavy plaque: dragging either the plaque or a rope
@@ -3104,14 +3250,26 @@ export function initMetalPlaque({ section, canvas, slotEl, getCopy, reduceMotion
     // the titanium bail ring while the body swings and tilts naturally.
     syncPlaquePose(bailZ, poseRx, poseRy, state.swing);
     syncRopeNodes(bailZ);
+    resolveRopePlaqueCollision(poseRx);
     updateRopeGeometry();
     updateClipCordOverlay();
 
-    // Sync contact shadow softly with ingot tilt, flip thickness and displacement
+    // Keep the studio plinth floor and grounded shadow cleanly beneath the plaque even during deep downward pulls
+    const floorY = Math.min(-1.78, plaqueGroup.position.y - lastPlaqueHalfY - 0.18);
+    studioFloor.position.y = floorY;
+    contactShadow.position.y = floorY + 0.01;
+    // Sync contact shadow softly with ingot tilt, pitch swing, flip thickness and displacement
     const faceSin = Math.abs(Math.cos(state.ry + state.flipY + state.spinY));
+    const pitchCos = Math.abs(Math.cos(poseRx));
+    const pitchSin = Math.abs(Math.sin(poseRx));
     contactShadow.position.x = plaqueGroup.position.x - state.ry * 0.25;
+    contactShadow.position.z = 0.08 + plaqueGroup.position.z * 0.32;
     const shadowSpread = 1 + Math.min(0.45, Math.hypot(cord.offsetX, cord.offsetY) * 0.14);
-    contactShadow.scale.set((0.55 + 0.45 * faceSin) * shadowSpread, 1, 1);
+    contactShadow.scale.set(
+      (0.55 + 0.45 * faceSin) * shadowSpread,
+      (0.85 + 0.45 * pitchSin + 0.15 * pitchCos) * shadowSpread,
+      1,
+    );
 
     // Update dithered GLSL studio backdrop, reactive rim accents & smooth GPU acrylic/OLED glow (dt-invariant!)
     const ch = emailHovered ? 'email' : activeChannel;
