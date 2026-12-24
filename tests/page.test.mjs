@@ -60,6 +60,14 @@ test('the carousel supports pointer, wheel, keyboard, kinetic titles and gliding
   }
 });
 
+test('browser tab titles use RedHeartSecretMan Landing across languages and meta tags', () => {
+  assert.match(html, /<title>RedHeartSecretMan Landing<\/title>/);
+  assert.match(html, /property="og:title" content="RedHeartSecretMan Landing"/);
+  assert.match(script, /title: 'RedHeartSecretMan Landing'/);
+  assert.doesNotMatch(script, /title: .*AI Engineer|title: .*AI \\u5de5\\u7a0b\\u5e08/);
+  assert.match(html, /class="brand-name">WANG HAO<\/span>/);
+});
+
 test('both languages cover every copy hook used by the page', () => {
   const hooks = [...html.matchAll(/data-copy(?:-html)?="([^"]+)"/g)].map((match) => match[1]);
   assert.ok(hooks.length > 10);
@@ -146,8 +154,9 @@ test('fonts are self-hosted with their licences', () => {
   assert.match(read('redirect.js'), /LXGW Neo ZhiSong/);
   assert.match(read('redirect.js'), /Sarasa Mono SC/);
   assert.match(read('licenses.html'), /IPA Font License 1.0/);
-  assert.match(read('licenses.html'), /<title>王昊 - 许可<\/title>/);
-  assert.match(read('licenses.html'), /WangHao - Licenses/);
+  assert.match(read('licenses.html'), /<title>RedHeartSecretMan Landing - Licenses<\/title>/);
+  assert.match(read('licenses.html'), /document\.title = 'RedHeartSecretMan Landing - Licenses';/);
+  assert.doesNotMatch(read('licenses.html'), /document\.title = .*许可/);
   assert.match(read('licenses.html'), /<h1>许可<\/h1>/);
   assert.match(read('licenses.html'), /data-license-lang="en"/);
   assert.match(read('licenses.html'), /<h1>Licences<\/h1>/);

@@ -109,7 +109,7 @@
       },
       footer: { top: 'Back to top', seal: 'MODEL SYSTEMS \u00b7 VERIFIABLE AI', license: 'Licences' },
       langLabel: '\u4e2d\u6587',
-      title: 'Wang Hao \u2014 AI Engineer',
+      title: 'RedHeartSecretMan Landing',
       description: 'Wang Hao \u2014 model application testing, inference systems, vision algorithms and reproducible AI tools.',
     },
     zh: {
@@ -157,7 +157,7 @@
       },
       footer: { top: '\u56de\u5230\u9876\u90e8', seal: '\u6a21\u578b\u7cfb\u7edf \u00b7 \u53ef\u9a8c\u8bc1 AI', license: '\u8bb8\u53ef' },
       langLabel: 'EN',
-      title: '\u738b\u660a \u2014 AI \u5de5\u7a0b\u5e08',
+      title: 'RedHeartSecretMan Landing',
       description: '\u738b\u660a\u7684\u4e2a\u4eba\u4e3b\u9875\uff1a\u6a21\u578b\u5e94\u7528\u6d4b\u8bd5\u5f00\u53d1\u3001\u63a8\u7406\u7cfb\u7edf\u3001\u89c6\u89c9\u7b97\u6cd5\u4e0e\u53ef\u590d\u73b0\u7684 AI \u5de5\u5177\u3002',
     },
   };
@@ -1713,7 +1713,7 @@
       if (!hostLink || !envelopeCanvas) return null;
       try {
         await ensureDisplayFonts();
-        const { initPaperEnvelope } = await import('./scene/paper-envelope.mjs?v=crt-stage-157');
+        const { initPaperEnvelope } = await import('./scene/paper-envelope.mjs?v=crt-stage-158');
         paperEnvelope = initPaperEnvelope({
           hostLink,
           canvas: envelopeCanvas,
@@ -2152,7 +2152,7 @@
       if (!stage && !startAtFooter) releaseBootVeil();
     }, 3500);
     try {
-      const { createStage } = await import('./scene/stage.mjs?v=crt-stage-157');
+      const { createStage } = await import('./scene/stage.mjs?v=crt-stage-158');
       clearTimeout(bootFailsafe);
       let lastCrtBoot = -1;
       stage = await createStage({
@@ -2237,7 +2237,7 @@
       if (!contactSection || !metalCanvas) return null;
       try {
         await ensureDisplayFonts();
-        const { initMetalPlaque } = await import('./scene/metal-plaque.mjs?v=crt-stage-157');
+        const { initMetalPlaque } = await import('./scene/metal-plaque.mjs?v=crt-stage-158');
         metalPlaque = initMetalPlaque({
           section: contactSection,
           canvas: metalCanvas,
