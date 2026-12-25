@@ -48,7 +48,7 @@ test('cache versions stay on entry imports and out of scene internals', () => {
   assert.ok(stamp);
   assert.ok(html.includes(`scene/stage.mjs?v=${stamp}`));
   assert.ok(html.includes(`redirect.js?v=${stamp}`));
-  assert.ok(licenses.includes(`styles.css?v=${stamp}`));
+  assert.ok(licenses.includes('./fonts/lxgw-neo-zhisong-400.woff2'));
   for (const name of ['stage.mjs', 'paper-envelope.mjs', 'metal-plaque.mjs']) {
     assert.ok(script.includes(`./scene/${name}?v=${stamp}`));
   }
