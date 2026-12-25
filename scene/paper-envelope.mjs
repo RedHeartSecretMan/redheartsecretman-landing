@@ -1115,17 +1115,15 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
   inkQuad.visible = false;
   scene.add(inkQuad);
 
-  // Theater DOM nodes (soft darkroom backdrop + R=34 arrival ring handoff matching me.redheartsecretman.top)
-  const diffBloom = theater?.querySelector?.('[data-diffusion-bloom]');
-  const diffHorizon = theater?.querySelector?.('[data-diffusion-horizon]');
-  const thArrival = theater?.querySelector?.('[data-theater-arrival]');
-  const arrivalArc = theater?.querySelector?.('[data-arrival-arc]');
+  // Theater DOM backdrop behind the rising 3D letter; ink-bleed settles directly to #070609
+  // so me.redheartsecretman.top's own LoadingScreen plays exactly once on arrival.
   const thBackdrop = theater?.querySelector?.('.theater-backdrop');
 
   let visible = false;
   let disposed = false;
   let rafId = 0;
   let opening = false;
+  let navigating = false;
   let openElapsed = 0;
   let openFirstFrame = true;
   let openDest = 'https://me.redheartsecretman.top/';
@@ -1307,6 +1305,7 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
 
   const resetAll = () => {
     opening = false;
+    navigating = false;
     openElapsed = 0;
     openFirstFrame = true;
     canvas.classList.remove('is-fullscreen-stage');
@@ -1342,10 +1341,6 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
     if (thBackdrop) {
       thBackdrop.style.opacity = '';
     }
-    if (diffBloom) { diffBloom.style.opacity = ''; diffBloom.style.background = ''; }
-    if (diffHorizon) diffHorizon.style.opacity = '';
-    if (thArrival) { thArrival.style.opacity = ''; thArrival.style.transform = ''; }
-    if (arrivalArc) arrivalArc.style.strokeDashoffset = '213.63';
 
     canvas.style.visibility = visible ? 'visible' : 'hidden';
     syncRestingPlacement();
@@ -1354,7 +1349,7 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
   };
 
   const renderOpenSequence = (s) => {
-    const TOTAL = 3.10;
+    const TOTAL = 2.88;
 
     // Smoothly unwind any live hover tilt/lift/light into clean center poise (ZERO frame-0 pose snap!)
     const poseKeep = 1 - easeInOutBreath(s, 0.0, 0.42);
@@ -1437,23 +1432,11 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
 
     // Beat 5 — Warm Obsidian Sumi Capillary Ink-Bleed:
     // Crisp droplet impact (1.38s) -> brief cotton-fiber soak inhale -> sweeping surge -> velvety #070609 settle!
+    // Hand off directly on solid #070609 so the résumé page's real LoadingScreen runs only once.
     const inkProg = easeCapillaryBreath(s, 1.38, 2.86);
     inkQuad.visible = inkProg > 0.001;
     inkMat.uniforms.uProgress.value = inkProg;
     inkMat.uniforms.uTime.value = s;
-    if (diffBloom) diffBloom.style.opacity = '0';
-    if (diffHorizon) diffHorizon.style.opacity = '0';
-
-    // Beat 6 — Quiet emergence of local me.redheartsecretman.top's R=34 #f0a888 ring + TigerCrest + Wang Hao!
-    const arr = easeOutExpoSoft(s, 2.24, 2.94);
-    if (thArrival) {
-      thArrival.style.opacity = arr.toFixed(3);
-      thArrival.style.transform = `scale(${(0.95 + 0.05 * arr).toFixed(4)})`;
-    }
-    if (arrivalArc) {
-      const arcProg = easeInOutBreath(s, 2.26, 3.04);
-      arrivalArc.style.strokeDashoffset = (213.63 - arcProg * 176).toFixed(2);
-    }
 
     // Only refresh the shadow map while envelope/letter leaves are actively unfolding (saves a full shadow pass during ink bleed!)
     if (s < 1.46) renderer.shadowMap.needsUpdate = true;
@@ -1461,12 +1444,13 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
 
     if (s >= TOTAL) {
       opening = false;
+      navigating = true;
       window.location.href = openDest;
     }
   };
 
   const tick = (now) => {
-    if ((!visible && !opening) || document.hidden) {
+    if (navigating || (!visible && !opening) || document.hidden) {
       rafId = 0;
       return;
     }
@@ -1546,10 +1530,15 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
 
       renderer.render(scene, camera);
     }
+    if (navigating) {
+      rafId = 0;
+      return;
+    }
     rafId = requestAnimationFrame(tick);
   };
 
   const startLoop = () => {
+    if (navigating) return;
     if (reduceMotion) {
       renderer.shadowMap.needsUpdate = true;
       renderer.render(scene, camera);
@@ -1606,7 +1595,7 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
   const onClick = (event) => {
     if (reduceMotion || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
     event.preventDefault();
-    if (opening) return;
+    if (opening || navigating) return;
     ensureLetterTextures();
     hostLink.blur?.();
     // Capture exact live hover pose BEFORE promoting so frame 0 transitions seamlessly with zero snap!
@@ -1633,7 +1622,7 @@ export function initPaperEnvelope({ hostLink, canvas, theater, getCopy, reduceMo
     if (!document.hidden && (visible || opening)) startLoop();
   };
   const onKeyDown = (event) => {
-    if (event.key === 'Escape' && (opening || theater?.classList?.contains('is-active'))) resetAll();
+    if (event.key === 'Escape' && (opening || navigating || theater?.classList?.contains('is-active'))) resetAll();
   };
   hostLink.addEventListener('pointerenter', onPointerEnter, { passive: true });
   hostLink.addEventListener('pointermove', onPointerMove, { passive: true });

@@ -11,6 +11,9 @@ test('the page keeps its sections, stage canvas and r\u00e9sum\u00e9 destination
   for (const id of ['home', 'work', 'about', 'contact']) assert.match(html, new RegExp(`id="${id}"`));
   assert.match(html, /id="stage-canvas"/);
   assert.match(html, /data-dossier-envelope[^>]*href="https:\/\/me\.redheartsecretman\.top\//);
+  assert.doesNotMatch(html, /data-theater-arrival|data-arrival-arc|theater-arrival/);
+  assert.doesNotMatch(styles, /\.theater-arrival|\.arrival-arc/);
+  assert.doesNotMatch(read('scene/paper-envelope.mjs'), /data-theater-arrival|data-arrival-arc/);
   assert.doesNotMatch(html, /class="coupon-cta"/);
   assert.doesNotMatch(html, /data-copy-email/);
   assert.match(html, /canonical" href="https:\/\/redheartsecretman\.top\//);

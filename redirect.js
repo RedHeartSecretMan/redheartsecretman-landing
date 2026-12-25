@@ -1713,7 +1713,7 @@
       if (!hostLink || !envelopeCanvas) return null;
       try {
         await ensureDisplayFonts();
-        const { initPaperEnvelope } = await import('./scene/paper-envelope.mjs?v=crt-stage-158');
+        const { initPaperEnvelope } = await import('./scene/paper-envelope.mjs?v=crt-stage-159');
         paperEnvelope = initPaperEnvelope({
           hostLink,
           canvas: envelopeCanvas,
@@ -2152,7 +2152,7 @@
       if (!stage && !startAtFooter) releaseBootVeil();
     }, 3500);
     try {
-      const { createStage } = await import('./scene/stage.mjs?v=crt-stage-158');
+      const { createStage } = await import('./scene/stage.mjs?v=crt-stage-159');
       clearTimeout(bootFailsafe);
       let lastCrtBoot = -1;
       stage = await createStage({
@@ -2237,7 +2237,7 @@
       if (!contactSection || !metalCanvas) return null;
       try {
         await ensureDisplayFonts();
-        const { initMetalPlaque } = await import('./scene/metal-plaque.mjs?v=crt-stage-158');
+        const { initMetalPlaque } = await import('./scene/metal-plaque.mjs?v=crt-stage-159');
         metalPlaque = initMetalPlaque({
           section: contactSection,
           canvas: metalCanvas,
