@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="zh-CN" data-license-lang="zh">
   <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <title>RedHeartSecretMan Landing - Licenses</title>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>RedHeartSecretMan Landing</title>
     <script>
       (function () {
         var lang = 'zh';
@@ -14,147 +14,821 @@
         } catch (e) {}
         document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
         document.documentElement.dataset.licenseLang = lang;
-        document.title = 'RedHeartSecretMan Landing - Licenses';
+        document.title = 'RedHeartSecretMan Landing';
+        try {
+          document.documentElement.dataset.fontSource =
+            localStorage.getItem('landing-font-source') === 'ipa' ? 'ipa' : 'bundled';
+        } catch (e) {
+          document.documentElement.dataset.fontSource = 'bundled';
+        }
       })();
     </script>
-    <meta name="theme-color" content="#09080c">
-    <link rel="icon" type="image/svg+xml" href="./favicon.svg?v=7">
-    <link rel="stylesheet" href="./styles.css?v=crt-stage-158">
+    <meta name="theme-color" content="#070609" />
+    <meta name="robots" content="noindex,follow" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg?v=7" />
+    <link rel="preload" as="font" type="font/woff2" href="./fonts/stix-two-text-latin.woff2" crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href="./fonts/stix-two-text-italic-latin.woff2" crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href="./fonts/lxgw-neo-zhisong-400.woff2?v=crt-stage-153" crossorigin />
     <style>
-      .license-page { min-height: 100vh; background: radial-gradient(ellipse at 64% 18%, #15121c 0%, #09080d 52%, #060608 100%); }
-      .license-main { width: min(820px, calc(100% - 44px)); margin: 0 auto; padding: clamp(40px, 7vh, 72px) 0 84px; }
-      .license-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; margin-bottom: clamp(26px, 4vh, 38px); }
-      .license-back { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; letter-spacing: 0.08em; color: var(--accent); border-bottom: 1px solid rgba(240, 168, 136, 0.35); padding-bottom: 2px; }
-      .license-main h1 { font-size: clamp(34px, 5vw, 52px); font-weight: 400; line-height: 1.08; letter-spacing: -0.01em; color: var(--paper-bright); margin-bottom: 14px; }
-      .license-lede { font-size: 15.5px; line-height: 1.72; color: var(--muted); max-width: 44em; }
-      .license-main h2 { margin: 34px 0 10px; font-size: 20px; font-weight: 400; line-height: 1.25; color: #f7e5d2; }
-      .license-main h3 { margin: 24px 0 8px; font-size: 17px; font-weight: 400; line-height: 1.3; color: #f7e5d2; }
-      .license-main p, .license-main li { font-size: 15px; line-height: 1.72; color: var(--muted); }
-      .license-main ul { margin: 0; padding-left: 1.2em; display: grid; gap: 8px; }
-      .license-main strong { font-weight: 500; color: var(--paper); }
-      .license-main a { color: var(--accent); border-bottom: 1px solid rgba(240, 168, 136, 0.35); padding-bottom: 1px; }
-      .license-main code { font-family: "SFMono-Regular", Menlo, monospace; font-size: 0.88em; color: #f3e4d0; }
-      .source-panel { margin: 16px 0 14px; padding: 18px 20px; display: grid; gap: 12px; justify-items: start; border: 1px solid var(--line); border-radius: 6px; background: rgba(243, 237, 226, 0.035); }
-      .source-status { font-size: 14px; color: var(--paper); }
-      .font-source-toggle { font: 400 14px/1 var(--serif); padding: 10px 16px; border: 1px solid rgba(243, 237, 226, 0.32); border-radius: 3px; background: transparent; color: var(--paper-bright); cursor: pointer; transition: color 0.2s ease, border-color 0.2s ease; }
-      .font-source-toggle:hover { color: var(--accent); border-color: var(--accent); }
+      @font-face {
+        font-family: 'STIX Two Text';
+        font-style: normal;
+        font-weight: 400 700;
+        font-display: swap;
+        size-adjust: 108%;
+        src: url('./fonts/stix-two-text-latin.woff2') format('woff2');
+      }
+      @font-face {
+        font-family: 'STIX Two Text';
+        font-style: italic;
+        font-weight: 400 700;
+        font-display: swap;
+        size-adjust: 108%;
+        src: url('./fonts/stix-two-text-italic-latin.woff2') format('woff2');
+      }
+      @font-face {
+        font-family: 'LXGW Neo ZhiSong';
+        font-style: normal;
+        font-weight: 400;
+        font-display: swap;
+        size-adjust: 95%;
+        ascent-override: 93%;
+        descent-override: 25%;
+        src: url('./fonts/lxgw-neo-zhisong-400.woff2?v=crt-stage-153') format('woff2');
+      }
+
+      :root {
+        --obsidian-deep: #060508;
+        --obsidian: #0a090e;
+        --paper: #f3ede2;
+        --paper-bright: #faf5ec;
+        --accent: #f0a888;
+        --accent-dim: rgba(240, 168, 136, 0.78);
+        --crimson: #e6493b;
+        --muted: rgba(243, 237, 226, 0.72);
+        --muted-soft: rgba(243, 237, 226, 0.50);
+        --line: rgba(243, 237, 226, 0.12);
+        --line-soft: rgba(243, 237, 226, 0.07);
+        --gutter: clamp(22px, 4.4vw, 68px);
+        --serif: 'STIX Two Text', 'LXGW Neo ZhiSong', 'Songti SC', 'STSong', Georgia, serif;
+        --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      }
+
+      html[data-font-source='ipa'] {
+        --serif: 'STIX Two Text', 'IPAexMincho', 'IPAmjMincho', 'Songti SC', Georgia, serif;
+      }
+
+      *, *::before, *::after { box-sizing: border-box; }
+
+      html {
+        scroll-behavior: smooth;
+        background: var(--obsidian-deep);
+        scrollbar-color: rgba(240, 168, 136, 0.32) #0b0a0e;
+        scrollbar-width: thin;
+      }
+
+      html, body {
+        margin: 0;
+        padding: 0;
+        min-height: 100%;
+        color: var(--paper);
+        font-family: var(--serif);
+        font-feature-settings: 'kern' 1, 'liga' 1;
+        font-variant-numeric: lining-nums tabular-nums;
+        -webkit-font-smoothing: antialiased;
+        text-rendering: optimizeLegibility;
+      }
+
+      body {
+        display: flex;
+        flex-direction: column;
+        min-height: 100vh;
+        background:
+          radial-gradient(ellipse 68% 42% at 24% 8%, rgba(86, 52, 40, 0.22) 0%, transparent 66%),
+          radial-gradient(ellipse 56% 44% at 82% 20%, rgba(28, 42, 74, 0.24) 0%, transparent 68%),
+          linear-gradient(180deg, #0b0a10 0%, #070609 48%, #060508 100%);
+      }
+
+      ::selection {
+        background: rgba(230, 73, 59, 0.34);
+        color: var(--paper-bright);
+      }
+
+      /* Unified top header matching site chrome */
+      .site-header {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: 72px;
+        padding-inline: var(--gutter);
+        border-bottom: 1px solid var(--line);
+        background: rgba(8, 7, 11, 0.88);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+      }
+
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        color: var(--paper-bright);
+        text-decoration: none;
+      }
+
+      .brand-name {
+        font: italic 600 19px/1 var(--serif);
+        letter-spacing: 0.03em;
+      }
+
+      .header-actions {
+        display: flex;
+        align-items: center;
+        gap: clamp(18px, 2.4vw, 30px);
+      }
+
+      .header-link,
+      .lang-btn {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        font: 400 16px/1 var(--serif);
+        white-space: nowrap;
+        text-decoration: none;
+        border: 0;
+        background: none;
+        padding: 0;
+        cursor: pointer;
+        transition: color 0.2s ease;
+      }
+
+      .lang-btn {
+        padding: 0 2px;
+        color: var(--muted);
+      }
+
+      .header-link {
+        color: var(--paper-bright);
+        font-weight: 600;
+      }
+
+      .header-link::after {
+        content: '';
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: -2px;
+        height: 1px;
+        background: rgba(243, 237, 226, 0.34);
+        pointer-events: none;
+        transition: background-color 0.2s ease;
+      }
+
+      .header-link:hover,
+      .lang-btn:hover {
+        color: var(--accent);
+      }
+
+      .header-link:hover::after {
+        background: currentColor;
+      }
+
+      /* Main editorial monograph column */
+      .colophon-main {
+        flex: 1;
+        width: min(860px, calc(100% - var(--gutter) * 2));
+        margin: 0 auto;
+        padding: clamp(38px, 6.5vh, 68px) 0 clamp(64px, 9vh, 96px);
+      }
+
+      .crumb-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px 24px;
+        margin-bottom: clamp(28px, 4.5vh, 42px);
+      }
+
+      .crumb-links,
+      .section-jumps {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px 22px;
+      }
+
+      .crumb-links a {
+        font-size: 13.5px;
+        line-height: 1.25;
+        letter-spacing: 0.04em;
+        color: var(--accent);
+        text-decoration: underline;
+        text-decoration-thickness: 1px;
+        text-underline-offset: 0.24em;
+        text-decoration-color: rgba(240, 168, 136, 0.36);
+        transition: text-decoration-color 0.2s ease, color 0.2s ease;
+      }
+
+      .crumb-links a:hover {
+        color: var(--paper-bright);
+        text-decoration-color: currentColor;
+      }
+
+      .section-jumps a {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 13px;
+        letter-spacing: 0.04em;
+        color: var(--muted-soft);
+        text-decoration: none;
+        transition: color 0.2s ease;
+      }
+
+      .section-jumps a:hover {
+        color: var(--paper-bright);
+      }
+
+      .jump-roman {
+        font-style: italic;
+        font-weight: 400;
+        font-size: 12.5px;
+        color: var(--accent-dim);
+      }
+
+      .masthead {
+        padding-bottom: clamp(28px, 4.2vh, 38px);
+        border-bottom: 1px solid var(--line);
+      }
+
+      h1 {
+        margin: 0 0 14px;
+        font-size: clamp(34px, 4.2vw, 48px);
+        font-weight: 400;
+        line-height: 1.12;
+        letter-spacing: 0.02em;
+        color: var(--paper-bright);
+      }
+
+      html[data-license-lang='en'] h1 {
+        font-style: italic;
+        letter-spacing: -0.015em;
+      }
+
+      .lede {
+        margin: 0;
+        max-width: 48em;
+        font-size: 15.5px;
+        line-height: 1.8;
+        color: var(--muted);
+      }
+
+      code {
+        font-family: var(--mono);
+        font-size: 0.86em;
+        color: #f3e4d0;
+        overflow-wrap: anywhere;
+      }
+
+      a.inline-link {
+        color: var(--accent);
+        text-decoration: underline;
+        text-decoration-thickness: 1px;
+        text-underline-offset: 0.22em;
+        text-decoration-color: rgba(240, 168, 136, 0.36);
+        transition: color 0.2s ease, text-decoration-color 0.2s ease;
+      }
+
+      a.inline-link:hover {
+        color: var(--paper-bright);
+        text-decoration-color: currentColor;
+      }
+
+      /* Three unified editorial sections: I Assets / II Runtime / III Fonts */
+      .colophon-section {
+        margin-top: clamp(34px, 5vh, 48px);
+        scroll-margin-top: 96px;
+      }
+
+      .section-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px 20px;
+        margin-bottom: 14px;
+      }
+
+      .section-title-group {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 12px;
+      }
+
+      .section-num {
+        font-style: italic;
+        font-weight: 400;
+        font-size: 15px;
+        letter-spacing: 0.05em;
+        color: var(--accent);
+      }
+
+      .section-head h2 {
+        margin: 0;
+        font-size: 21px;
+        font-weight: 400;
+        line-height: 1.3;
+        letter-spacing: 0.02em;
+        color: var(--paper-bright);
+      }
+
+      html[data-license-lang='en'] .section-head h2 {
+        font-style: italic;
+        letter-spacing: -0.005em;
+      }
+
+      .section-meta {
+        font-size: 13px;
+        letter-spacing: 0.03em;
+        color: var(--muted-soft);
+      }
+
+      /* Archival 3-column hairline ledger */
+      .ledger {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        border-top: 1px solid var(--line);
+        border-bottom: 1px solid var(--line);
+      }
+
+      .ledger-row {
+        display: grid;
+        grid-template-columns: minmax(180px, 0.9fr) minmax(0, 2.15fr) minmax(168px, 0.85fr);
+        align-items: baseline;
+        gap: 10px 24px;
+        padding: 15px 0;
+        border-bottom: 1px solid var(--line-soft);
+      }
+
+      .ledger-row:last-child {
+        border-bottom: 0;
+      }
+
+      .ledger-name {
+        font-size: 15px;
+        font-weight: 500;
+        line-height: 1.5;
+        color: var(--paper-bright);
+      }
+
+      .ledger-sub {
+        display: block;
+        margin-top: 2px;
+        font-size: 12.5px;
+        font-weight: 400;
+        line-height: 1.45;
+        letter-spacing: 0.01em;
+        color: var(--muted-soft);
+      }
+
+      .ledger-desc {
+        font-size: 14px;
+        line-height: 1.68;
+        color: var(--muted);
+      }
+
+      .ledger-license {
+        text-align: right;
+        font-size: 13.5px;
+        line-height: 1.55;
+        color: var(--accent-dim);
+      }
+
+      .ledger-license a {
+        color: var(--accent);
+        text-decoration: underline;
+        text-decoration-thickness: 1px;
+        text-underline-offset: 0.22em;
+        text-decoration-color: rgba(240, 168, 136, 0.36);
+        transition: color 0.2s ease, text-decoration-color 0.2s ease;
+      }
+
+      .ledger-license a:hover {
+        color: var(--paper-bright);
+        text-decoration-color: currentColor;
+      }
+
+      /* Integrated IPA font-source restoration strip */
+      .ipa-panel {
+        margin-top: 18px;
+        padding: 18px 22px;
+        border: 1px solid rgba(243, 237, 226, 0.13);
+        border-radius: 4px;
+        background: rgba(243, 237, 226, 0.028);
+        display: grid;
+        gap: 12px;
+      }
+
+      .ipa-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px 20px;
+      }
+
+      .ipa-status-wrap {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 14px;
+        color: var(--paper-bright);
+      }
+
+      .ipa-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        flex-shrink: 0;
+        background: var(--accent);
+      }
+
+      html[data-font-source='ipa'] .ipa-dot {
+        background: #7ab8ff;
+      }
+
+      .font-source-toggle {
+        font: 400 13.5px/1 var(--serif);
+        padding: 9px 15px;
+        border: 1px solid rgba(243, 237, 226, 0.28);
+        border-radius: 3px;
+        background: rgba(243, 237, 226, 0.03);
+        color: var(--paper-bright);
+        cursor: pointer;
+        transition: color 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
+      }
+
+      .font-source-toggle:hover {
+        color: var(--accent);
+        border-color: var(--accent);
+        background: rgba(240, 168, 136, 0.07);
+      }
+
+      .ipa-note {
+        margin: 0;
+        font-size: 13.5px;
+        line-height: 1.7;
+        color: var(--muted-soft);
+      }
+
+      /* Quiet architectural footer */
+      .site-footer {
+        border-top: 1px solid var(--line);
+        padding: 22px var(--gutter) 26px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 12px;
+        letter-spacing: 0.06em;
+        color: var(--muted-soft);
+      }
+
       html[data-license-lang='zh'] .license-lang[data-license-lang='en'],
-      html[data-license-lang='en'] .license-lang[data-license-lang='zh'] { display: none; }
+      html[data-license-lang='en'] .license-lang[data-license-lang='zh'] {
+        display: none;
+      }
+
+      :focus-visible {
+        outline: 1.5px solid var(--accent);
+        outline-offset: 4px;
+      }
+
+      @media (max-width: 720px) {
+        .site-header { height: 62px; }
+        .section-jumps { display: none; }
+        .ledger-row {
+          grid-template-columns: 1fr;
+          gap: 4px;
+          padding: 14px 0;
+        }
+        .ledger-license {
+          text-align: left;
+          margin-top: 2px;
+        }
+        .ipa-panel { padding: 16px; }
+      }
     </style>
   </head>
-  <body class="license-page">
-    <main class="license-main">
-      <nav class="license-nav">
-        <a class="license-back" data-back="home" href="./index.html">返回首页</a>
-        <a class="license-back" data-back="footer" href="./index.html#footer">返回页尾</a>
+  <body data-language="zh">
+    <header class="site-header">
+      <a class="brand" href="./index.html" aria-label="RedHeartSecretMan Landing">
+        <svg width="23" height="23" viewBox="8 8 48 48" aria-hidden="true">
+          <polygon fill="#f4ede2" points="11,10 22,15.5 20,22 12.5,24.5 15.5,18" />
+          <polygon fill="#f4ede2" points="53,10 42,15.5 44,22 51.5,24.5 48.5,18" />
+          <polygon fill="#f4ede2" points="11,27.5 18,29.5 16,35.5 21.5,41.5 28.5,52 28.5,56 16.5,44.5 12.5,37 15,33.5" />
+          <polygon fill="#f4ede2" points="53,27.5 46,29.5 48,35.5 42.5,41.5 35.5,52 35.5,56 47.5,44.5 51.5,37 49,33.5" />
+          <path fill="#f4ede2" d="M24.5 14.5h15v3.2h-5.9v3.5h4.2v3h-4.2v3.6h6.4V31H24v-3.2h6.4v-3.6h-4.2v-3h4.2v-3.5h-5.9v-3.2Z" />
+          <polygon fill="#e6493b" points="19.5,33.2 29,36.2 26.8,39.4 20.8,36.8" />
+          <polygon fill="#e6493b" points="44.5,33.2 35,36.2 37.2,39.4 43.2,36.8" />
+          <polygon fill="#e6493b" points="32,40.4 37,44.4 32,51.2 27,44.4" />
+        </svg>
+        <span class="brand-name">WANG HAO</span>
+      </a>
+      <nav class="header-actions">
+        <button type="button" class="lang-btn" data-lang-btn aria-label="Switch to English">EN</button>
+        <a class="header-link" href="https://me.redheartsecretman.top/" target="_blank" rel="noopener noreferrer" data-sibling-link>简历</a>
       </nav>
+    </header>
 
-      <section class="license-lang" data-license-lang="zh" lang="zh-CN">
-        <h1>许可</h1>
-        <p class="license-lede">本站所有模型、贴图与 3D 场景均由代码生成，不包含第三方模型或贴图。下面列出页面使用到的字体与运行时代码及对应许可。如无特别说明，页面文案与界面语言以中文为准。</p>
-
-        <h2>中文字体</h2>
-        <ul>
-          <li><strong>霞鹜新致宋 / LXGW Neo ZhiSong</strong>（页面正文、标题以及 3D 场景里的中文衬线）：本站使用按当前页面用字裁剪的 WOFF2 子集，基于 <a href="https://github.com/lxgw/LxgwNeoZhiSong">LXGW Neo ZhiSong</a> 衍生，依照 <a href="https://opensource.org/licenses/ipa">IPA Font License 1.0</a> 授权。许可全文见 <a href="./fonts/LICENSE-LXGWNeoZhiSong.txt">fonts/LICENSE-LXGWNeoZhiSong.txt</a>。</li>
-          <li><strong>等距更纱黑体 / Sarasa Mono SC</strong>（开机画面、软盘弹出提示与铭牌 OLED 小屏里的机器提示中文）：基于 <a href="https://github.com/be5invis/Sarasa-Gothic">Sarasa Gothic</a>，依照 SIL Open Font License 1.1 授权。许可全文见 <a href="./fonts/OFL-SarasaGothic.txt">fonts/OFL-SarasaGothic.txt</a>。</li>
-        </ul>
-
-        <h3>恢复 IPA 原始字体</h3>
-        <p>霞鹜新致宋衍生自 IPA 的 IPAexMincho / IPAmjMincho。依照 IPA Font License 1.0，你可以随时选择改回 IPA 原始授权字体。</p>
-        <div class="source-panel">
-          <span class="source-status" data-font-source-status>当前：内置霞鹜新致宋子集（LXGW Neo ZhiSong）</span>
-          <button type="button" class="font-source-toggle" data-font-source-toggle>切换到本机 IPA 原始字体</button>
+    <main class="colophon-main" id="top">
+      <!-- ==================== ZH ==================== -->
+      <article class="license-lang" data-license-lang="zh" lang="zh-CN">
+        <div class="crumb-bar">
+          <nav class="crumb-links" aria-label="返回导航">
+            <a data-back="home" href="./index.html">返回首页</a>
+            <a data-back="footer" href="./index.html#footer">返回页尾</a>
+          </nav>
+          <nav class="section-jumps" aria-label="章节跳转">
+            <a href="#assets-zh"><span class="jump-roman">I</span>资产</a>
+            <a href="#runtime-zh"><span class="jump-roman">II</span>运行时</a>
+            <a href="#fonts-zh"><span class="jump-roman">III</span>字体</a>
+          </nav>
         </div>
-        <p>切换到本机 IPA 字体后，页面会改用你系统中安装的 IPAexMincho / IPAmjMincho；如尚未安装，可从 <a href="https://moji.or.jp/ipafont/ipafontdownload/">IPA 字体官方下载页</a> 获取。也可以不依赖本站开关，在浏览器里安装 Stylus 等自定义样式扩展，把页面字体 <code>LXGW Neo ZhiSong</code> 覆盖为 <code>IPAexMincho</code> / <code>IPAmjMincho</code> 后刷新页面。</p>
 
-        <h2>西文与等宽字体</h2>
-        <ul>
-          <li><strong>STIX Two Text</strong>（英文与数字的主衬线字体）：SIL Open Font License 1.1，许可全文见 <a href="./fonts/OFL-STIXTwoText.txt">fonts/OFL-STIXTwoText.txt</a>。</li>
-          <li><strong>VT323</strong>（CRT、开机画面和铭牌的等宽读数）：SIL Open Font License 1.1，许可全文见 <a href="./fonts/OFL-VT323.txt">fonts/OFL-VT323.txt</a>。</li>
-        </ul>
+        <header class="masthead">
+          <h1>许可</h1>
+          <p class="lede">本页说明主页（<code>redheartsecretman.top</code>）所使用的资产、运行时与字体授权。全部资源均由本站同源提供，不依赖第三方 CDN；如无特别说明，文案以中文为准。</p>
+        </header>
 
-        <h2>运行时</h2>
-        <p>Three.js r169 使用 MIT 许可，许可文件在 <code><a href="./vendor/THREE-LICENSE.txt">vendor/THREE-LICENSE.txt</a></code>。</p>
-      </section>
+        <section class="colophon-section" id="assets-zh">
+          <div class="section-head">
+            <div class="section-title-group">
+              <span class="section-num">I</span>
+              <h2>资产</h2>
+            </div>
+            <span class="section-meta">源码 · 文案 · 程序化 3D 场景</span>
+          </div>
+          <ul class="ledger">
+            <li class="ledger-row">
+              <div class="ledger-name">站点源码</div>
+              <div class="ledger-desc">仓库 <a class="inline-link" href="https://github.com/RedHeartSecretMan/redheartsecretman-landing" target="_blank" rel="noopener noreferrer">RedHeartSecretMan/redheartsecretman-landing</a> 中的前端与场景构建代码。</div>
+              <div class="ledger-license">MIT License</div>
+            </li>
+            <li class="ledger-row">
+              <div class="ledger-name">个人文案与作品介绍</div>
+              <div class="ledger-desc">关于页、作品导览与双语文案属于王昊个人内容，引用请保留署名。</div>
+              <div class="ledger-license">© 2026 王昊 · 保留所有权利</div>
+            </li>
+            <li class="ledger-row">
+              <div class="ledger-name">3D 模型、贴图与场景</div>
+              <div class="ledger-desc">所有 3D 几何体、屏幕贴图与光影材质均由代码程序化生成，不含第三方模型或外部贴图。</div>
+              <div class="ledger-license">原创程序化资产</div>
+            </li>
+          </ul>
+        </section>
 
-      <section class="license-lang" data-license-lang="en" lang="en">
-        <h1>Licences</h1>
-        <p class="license-lede">All models, textures and 3D scenes on this site are generated by code; no third-party models or textures are included. The fonts and runtime code used by this site, together with their licences, are listed below. Unless otherwise stated, the Chinese copy is the reference.</p>
+        <section class="colophon-section" id="runtime-zh">
+          <div class="section-head">
+            <div class="section-title-group">
+              <span class="section-num">II</span>
+              <h2>运行时</h2>
+            </div>
+            <span class="section-meta">浏览器本地渲染 · 同源分发</span>
+          </div>
+          <ul class="ledger">
+            <li class="ledger-row">
+              <div class="ledger-name">Three.js<span class="ledger-sub">r169</span></div>
+              <div class="ledger-desc">WebGL 3D 舞台渲染、材质着色器与交互动画引擎。</div>
+              <div class="ledger-license"><a href="./vendor/THREE-LICENSE.txt" target="_blank" rel="noopener noreferrer">MIT · 许可全文</a></div>
+            </li>
+          </ul>
+        </section>
 
-        <h2>Chinese fonts</h2>
-        <ul>
-          <li><strong>LXGW Neo ZhiSong</strong> (Chinese serif for page copy, headings and 3D scenes): this site uses a WOFF2 subset cut for the characters used on the page. Derived from <a href="https://github.com/lxgw/LxgwNeoZhiSong">LXGW Neo ZhiSong</a> under the <a href="https://opensource.org/licenses/ipa">IPA Font License 1.0</a>. Full licence text: <a href="./fonts/LICENSE-LXGWNeoZhiSong.txt">fonts/LICENSE-LXGWNeoZhiSong.txt</a>.</li>
-          <li><strong>Sarasa Mono SC</strong> (monospace Chinese for machine prompts on the boot screen, ejected-floppy notice and plaque OLED display): based on <a href="https://github.com/be5invis/Sarasa-Gothic">Sarasa Gothic</a> under the SIL Open Font License 1.1. Full licence text: <a href="./fonts/OFL-SarasaGothic.txt">fonts/OFL-SarasaGothic.txt</a>.</li>
-        </ul>
+        <section class="colophon-section" id="fonts-zh">
+          <div class="section-head">
+            <div class="section-title-group">
+              <span class="section-num">III</span>
+              <h2>字体</h2>
+            </div>
+            <span class="section-meta">自托管 WOFF2 · 支持 IPA 原始字体切换</span>
+          </div>
+          <ul class="ledger">
+            <li class="ledger-row">
+              <div class="ledger-name">霞鹜新致宋<span class="ledger-sub">LXGW Neo ZhiSong</span></div>
+              <div class="ledger-desc">页面标题、正文与 3D 场景中的中文衬线；按页面用字裁剪子集，衍生自 <a class="inline-link" href="https://github.com/lxgw/LxgwNeoZhiSong" target="_blank" rel="noopener noreferrer">LXGW Neo ZhiSong</a>。</div>
+              <div class="ledger-license"><a href="./fonts/LICENSE-LXGWNeoZhiSong.txt" target="_blank" rel="noopener noreferrer">IPA Font License 1.0</a></div>
+            </li>
+            <li class="ledger-row">
+              <div class="ledger-name">等距更纱黑体<span class="ledger-sub">Sarasa Mono SC</span></div>
+              <div class="ledger-desc">开机画面、软盘弹出提示与铭牌 OLED 小屏的等宽中文；基于 <a class="inline-link" href="https://github.com/be5invis/Sarasa-Gothic" target="_blank" rel="noopener noreferrer">Sarasa Gothic</a>。</div>
+              <div class="ledger-license"><a href="./fonts/OFL-SarasaGothic.txt" target="_blank" rel="noopener noreferrer">SIL OFL 1.1</a></div>
+            </li>
+            <li class="ledger-row">
+              <div class="ledger-name">STIX Two Text</div>
+              <div class="ledger-desc">英文、数字与斜体标题的主衬线字体。</div>
+              <div class="ledger-license"><a href="./fonts/OFL-STIXTwoText.txt" target="_blank" rel="noopener noreferrer">SIL OFL 1.1</a></div>
+            </li>
+            <li class="ledger-row">
+              <div class="ledger-name">VT323</div>
+              <div class="ledger-desc">CRT 屏幕、开机画面与铭牌区域的等宽像素读数。</div>
+              <div class="ledger-license"><a href="./fonts/OFL-VT323.txt" target="_blank" rel="noopener noreferrer">SIL OFL 1.1</a></div>
+            </li>
+          </ul>
 
-        <h3>Restore original IPA fonts</h3>
-        <p>LXGW Neo ZhiSong derives from IPA's IPAexMincho / IPAmjMincho. Under the IPA Font License 1.0 you may switch back to the original IPA fonts at any time.</p>
-        <div class="source-panel">
-          <span class="source-status" data-font-source-status>Current: bundled LXGW Neo ZhiSong subset</span>
-          <button type="button" class="font-source-toggle" data-font-source-toggle>Switch to local IPA original fonts</button>
+          <div class="ipa-panel">
+            <div class="ipa-row">
+              <span class="ipa-status-wrap">
+                <span class="ipa-dot" aria-hidden="true"></span>
+                <span data-font-source-status>当前：内置霞鹜新致宋子集（LXGW Neo ZhiSong）</span>
+              </span>
+              <button type="button" class="font-source-toggle" data-font-source-toggle>切换到本机 IPA 原始字体</button>
+            </div>
+            <p class="ipa-note">霞鹜新致宋衍生自 IPAexMincho / IPAmjMincho。依照 IPA Font License 1.0，你可随时切换为本机安装的 IPA 原始授权字体（如尚未安装，可前往 <a class="inline-link" href="https://moji.or.jp/ipafont/ipafontdownload/" target="_blank" rel="noopener noreferrer">IPA 字体官方下载页</a> 获取，或通过浏览器样式扩展覆盖 <code>LXGW Neo ZhiSong</code>）。</p>
+          </div>
+        </section>
+      </article>
+
+      <!-- ==================== EN ==================== -->
+      <article class="license-lang" data-license-lang="en" lang="en">
+        <div class="crumb-bar">
+          <nav class="crumb-links" aria-label="Return navigation">
+            <a data-back="home" href="./index.html">Back to home</a>
+            <a data-back="footer" href="./index.html#footer">Back to footer</a>
+          </nav>
+          <nav class="section-jumps" aria-label="Section index">
+            <a href="#assets-en"><span class="jump-roman">I</span>Assets</a>
+            <a href="#runtime-en"><span class="jump-roman">II</span>Runtime</a>
+            <a href="#fonts-en"><span class="jump-roman">III</span>Fonts</a>
+          </nav>
         </div>
-        <p>After switching to local IPA fonts, the page uses the IPAexMincho / IPAmjMincho installed on your system. If they are not installed, get them from the <a href="https://moji.or.jp/ipafont/ipafontdownload/">official IPA font download page</a>. You can also use a custom browser style extension such as Stylus to override <code>LXGW Neo ZhiSong</code> with <code>IPAexMincho</code> / <code>IPAmjMincho</code>, then refresh the page.</p>
 
-        <h2>Latin and monospace fonts</h2>
-        <ul>
-          <li><strong>STIX Two Text</strong> (primary Latin and numeral serif): SIL Open Font License 1.1; full licence text: <a href="./fonts/OFL-STIXTwoText.txt">fonts/OFL-STIXTwoText.txt</a>.</li>
-          <li><strong>VT323</strong> (monospace readouts for the CRT, boot screen and plaque): SIL Open Font License 1.1; full licence text: <a href="./fonts/OFL-VT323.txt">fonts/OFL-VT323.txt</a>.</li>
-        </ul>
+        <header class="masthead">
+          <h1>Licences</h1>
+          <p class="lede">Licensing terms for the assets, runtime, and typefaces used by the landing (<code>redheartsecretman.top</code>). All files are served from this origin with no third-party CDN dependencies; the Chinese copy is the reference.</p>
+        </header>
 
-        <h2>Runtime</h2>
-        <p>Three.js r169 is used under the MIT licence; the licence file is <code><a href="./vendor/THREE-LICENSE.txt">vendor/THREE-LICENSE.txt</a></code>.</p>
-      </section>
+        <section class="colophon-section" id="assets-en">
+          <div class="section-head">
+            <div class="section-title-group">
+              <span class="section-num">I</span>
+              <h2>Assets</h2>
+            </div>
+            <span class="section-meta">Source code · Copy · Procedural 3D</span>
+          </div>
+          <ul class="ledger">
+            <li class="ledger-row">
+              <div class="ledger-name">Site source code</div>
+              <div class="ledger-desc">Frontend and scene-generation source in <a class="inline-link" href="https://github.com/RedHeartSecretMan/redheartsecretman-landing" target="_blank" rel="noopener noreferrer">RedHeartSecretMan/redheartsecretman-landing</a>.</div>
+              <div class="ledger-license">MIT License</div>
+            </li>
+            <li class="ledger-row">
+              <div class="ledger-name">Personal copy &amp; curation</div>
+              <div class="ledger-desc">About prose, project summaries, and bilingual editorial copy authored by Hao Wang; retain attribution when quoted.</div>
+              <div class="ledger-license">© 2026 Hao Wang · All rights reserved</div>
+            </li>
+            <li class="ledger-row">
+              <div class="ledger-name">3D models, textures &amp; scene</div>
+              <div class="ledger-desc">All 3D geometry, screen textures, and materials are procedurally generated in code; no third-party models or textures are bundled.</div>
+              <div class="ledger-license">Original procedural assets</div>
+            </li>
+          </ul>
+        </section>
+
+        <section class="colophon-section" id="runtime-en">
+          <div class="section-head">
+            <div class="section-title-group">
+              <span class="section-num">II</span>
+              <h2>Runtime</h2>
+            </div>
+            <span class="section-meta">Local WebGL rendering · First-party origin</span>
+          </div>
+          <ul class="ledger">
+            <li class="ledger-row">
+              <div class="ledger-name">Three.js<span class="ledger-sub">r169</span></div>
+              <div class="ledger-desc">WebGL 3D stage rendering, shaders, and interactive camera animation.</div>
+              <div class="ledger-license"><a href="./vendor/THREE-LICENSE.txt" target="_blank" rel="noopener noreferrer">MIT · Full text</a></div>
+            </li>
+          </ul>
+        </section>
+
+        <section class="colophon-section" id="fonts-en">
+          <div class="section-head">
+            <div class="section-title-group">
+              <span class="section-num">III</span>
+              <h2>Fonts</h2>
+            </div>
+            <span class="section-meta">Self-hosted WOFF2 · IPA original toggle</span>
+          </div>
+          <ul class="ledger">
+            <li class="ledger-row">
+              <div class="ledger-name">LXGW Neo ZhiSong</div>
+              <div class="ledger-desc">Chinese serif for headings, copy, and 3D scenes; page-character subset derived from <a class="inline-link" href="https://github.com/lxgw/LxgwNeoZhiSong" target="_blank" rel="noopener noreferrer">LXGW Neo ZhiSong</a>.</div>
+              <div class="ledger-license"><a href="./fonts/LICENSE-LXGWNeoZhiSong.txt" target="_blank" rel="noopener noreferrer">IPA Font License 1.0</a></div>
+            </li>
+            <li class="ledger-row">
+              <div class="ledger-name">Sarasa Mono SC</div>
+              <div class="ledger-desc">Monospace Chinese for boot prompts, floppy notices, and plaque OLED readouts; based on <a class="inline-link" href="https://github.com/be5invis/Sarasa-Gothic" target="_blank" rel="noopener noreferrer">Sarasa Gothic</a>.</div>
+              <div class="ledger-license"><a href="./fonts/OFL-SarasaGothic.txt" target="_blank" rel="noopener noreferrer">SIL OFL 1.1</a></div>
+            </li>
+            <li class="ledger-row">
+              <div class="ledger-name">STIX Two Text</div>
+              <div class="ledger-desc">Primary Latin, numeral, and italic display serif.</div>
+              <div class="ledger-license"><a href="./fonts/OFL-STIXTwoText.txt" target="_blank" rel="noopener noreferrer">SIL OFL 1.1</a></div>
+            </li>
+            <li class="ledger-row">
+              <div class="ledger-name">VT323</div>
+              <div class="ledger-desc">Monospace readouts for the CRT display, boot sequence, and plaque.</div>
+              <div class="ledger-license"><a href="./fonts/OFL-VT323.txt" target="_blank" rel="noopener noreferrer">SIL OFL 1.1</a></div>
+            </li>
+          </ul>
+
+          <div class="ipa-panel">
+            <div class="ipa-row">
+              <span class="ipa-status-wrap">
+                <span class="ipa-dot" aria-hidden="true"></span>
+                <span data-font-source-status>Current: bundled LXGW Neo ZhiSong subset</span>
+              </span>
+              <button type="button" class="font-source-toggle" data-font-source-toggle>Switch to local IPA original fonts</button>
+            </div>
+            <p class="ipa-note">LXGW Neo ZhiSong derives from IPAexMincho / IPAmjMincho. Under the IPA Font License 1.0, you may switch back to locally installed IPA original fonts at any time (available free at the <a class="inline-link" href="https://moji.or.jp/ipafont/ipafontdownload/" target="_blank" rel="noopener noreferrer">official IPA font page</a>, or by overriding <code>LXGW Neo ZhiSong</code> via a browser style extension).</p>
+          </div>
+        </section>
+      </article>
     </main>
+
+    <footer class="site-footer">
+      <span>© 2026 WANG HAO · REDHEARTSECRETMAN.TOP</span>
+    </footer>
+
     <script>
       (function () {
-        var lang = document.documentElement.dataset.licenseLang === 'en' ? 'en' : 'zh';
-        var backLabels = {
-          home: { zh: '返回首页', en: 'Back to home' },
-          footer: { zh: '返回页尾', en: 'Back to footer' },
-        };
-        var backs = document.querySelectorAll('.license-back');
-        for (var b = 0; b < backs.length; b += 1) {
-          var kind = backs[b].getAttribute('data-back') === 'footer' ? 'footer' : 'home';
-          backs[b].textContent = backLabels[kind][lang];
+        var KEY_LANG = 'landing-language';
+        var KEY_FONT = 'landing-font-source';
+
+        function currentLang() {
+          return document.documentElement.dataset.licenseLang === 'en' ? 'en' : 'zh';
         }
-        var copy = {
-          zh: {
-            ipa: '当前：本机 IPA 原始字体（IPAexMincho / IPAmjMincho）',
-            bundled: '当前：内置霞鹜新致宋子集（LXGW Neo ZhiSong）',
-            toIpa: '切换到本机 IPA 原始字体',
-            toBundled: '切换回内置霞鹜新致宋',
-          },
-          en: {
-            ipa: 'Current: local IPA original fonts (IPAexMincho / IPAmjMincho)',
-            bundled: 'Current: bundled LXGW Neo ZhiSong subset',
-            toIpa: 'Switch to local IPA original fonts',
-            toBundled: 'Switch back to bundled LXGW Neo ZhiSong',
-          },
-        };
-        var key = 'landing-font-source';
-        function current() {
-          try { return localStorage.getItem(key) === 'ipa' ? 'ipa' : 'bundled'; } catch (e) { return 'bundled'; }
+        function currentFontMode() {
+          try { return localStorage.getItem(KEY_FONT) === 'ipa' ? 'ipa' : 'bundled'; } catch (e) { return 'bundled'; }
         }
-        function render() {
-          var mode = current();
-          var sections = document.querySelectorAll('.license-lang');
-          for (var i = 0; i < sections.length; i += 1) {
-            var section = sections[i];
-            var l = section.getAttribute('data-license-lang') === 'en' ? 'en' : 'zh';
-            var status = section.querySelector('[data-font-source-status]');
-            var button = section.querySelector('[data-font-source-toggle]');
-            if (status) status.textContent = mode === 'ipa' ? copy[l].ipa : copy[l].bundled;
-            if (button) button.textContent = mode === 'ipa' ? copy[l].toBundled : copy[l].toIpa;
+        function applyLang(lang) {
+          document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
+          document.documentElement.dataset.licenseLang = lang;
+          document.body.dataset.language = lang;
+          document.title = 'RedHeartSecretMan Landing';
+          var langBtn = document.querySelector('[data-lang-btn]');
+          var siblingLink = document.querySelector('[data-sibling-link]');
+          if (langBtn) {
+            langBtn.textContent = lang === 'zh' ? 'EN' : '中文';
+            langBtn.setAttribute('aria-label', lang === 'zh' ? 'Switch to English' : '切换为中文');
+          }
+          if (siblingLink) siblingLink.textContent = lang === 'zh' ? '简历' : 'Résumé';
+          var backs = document.querySelectorAll('a[href^="./index.html"]');
+          for (var i = 0; i < backs.length; i += 1) {
+            var h = backs[i].getAttribute('href') || './index.html';
+            var hashIdx = h.indexOf('#');
+            var hash = hashIdx !== -1 ? h.slice(hashIdx) : '';
+            var base = hashIdx !== -1 ? h.slice(0, hashIdx) : h;
+            backs[i].setAttribute('href', base.split('?')[0] + '?lang=' + lang + hash);
+          }
+          try { localStorage.setItem(KEY_LANG, lang); } catch (e) {}
+          renderFontPanel();
+        }
+        function renderFontPanel() {
+          var mode = currentFontMode();
+          document.documentElement.dataset.fontSource = mode;
+          var panels = document.querySelectorAll('.license-lang');
+          for (var k = 0; k < panels.length; k += 1) {
+            var pl = panels[k].getAttribute('data-license-lang') === 'en' ? 'en' : 'zh';
+            var st = panels[k].querySelector('[data-font-source-status]');
+            var bt = panels[k].querySelector('[data-font-source-toggle]');
+            if (pl === 'zh') {
+              if (st) st.textContent = mode === 'ipa' ? '当前：本机 IPA 原始字体（IPAexMincho / IPAmjMincho）' : '当前：内置霞鹜新致宋子集（LXGW Neo ZhiSong）';
+              if (bt) bt.textContent = mode === 'ipa' ? '切换回内置霞鹜新致宋' : '切换到本机 IPA 原始字体';
+            } else {
+              if (st) st.textContent = mode === 'ipa' ? 'Current: local IPA original fonts (IPAexMincho / IPAmjMincho)' : 'Current: bundled LXGW Neo ZhiSong subset';
+              if (bt) bt.textContent = mode === 'ipa' ? 'Switch back to bundled LXGW Neo ZhiSong' : 'Switch to local IPA original fonts';
+            }
           }
         }
-        var buttons = document.querySelectorAll('[data-font-source-toggle]');
-        for (var j = 0; j < buttons.length; j += 1) {
-          buttons[j].addEventListener('click', function () {
-            try { localStorage.setItem(key, current() === 'ipa' ? 'bundled' : 'ipa'); } catch (e) {}
-            render();
+        var langBtn = document.querySelector('[data-lang-btn]');
+        if (langBtn) {
+          langBtn.addEventListener('click', function () {
+            applyLang(currentLang() === 'zh' ? 'en' : 'zh');
           });
         }
-        render();
+        var fBtns = document.querySelectorAll('[data-font-source-toggle]');
+        for (var fb = 0; fb < fBtns.length; fb += 1) {
+          fBtns[fb].addEventListener('click', function () {
+            try { localStorage.setItem(KEY_FONT, currentFontMode() === 'ipa' ? 'bundled' : 'ipa'); } catch (e) {}
+            renderFontPanel();
+          });
+        }
+        applyLang(currentLang());
       })();
     </script>
   </body>
